@@ -152,7 +152,7 @@ POST /v1/media/:id/cancel                    取消：删 pending 记录，存�
 
 ## 桌面小工具（Android）
 
-用 `react-native-android-widget`（配置在 `app.config.ts`，代码在 `apps/mobile/src/widgets/`）。没有自己写原生代码。
+用 `react-native-android-widget`（配置在 `app.config.ts`，代码在 `apps/mobile/src/widgets/`）。自己写的原生代码只有后台定时刷新（`modules/widget-refresh`，见下面“数据新到什么时候”）。
 
 ```
 点击 → 系统广播 → WorkManager（持久化，App 被杀后还会跑）→ Headless JS（只执行 index.ts）
@@ -162,7 +162,9 @@ POST /v1/media/:id/cancel                    取消：删 pending 记录，存�
 - **只有一个写入者。** 后台任务和界面在同一个进程的同一个 JS 运行环境里，共用 `getCoreServices()` 的那一份 `RecordStore`。不用原生代码直接写 SQLite：那样要有第二个数据库连接（系统 SQLite 和 expo-sqlite 自带的是两份库，同进程混用有损坏数据库的风险），校验和记录格式要在 Kotlin 里再写一遍，App 开着时内存里的数据也会过期。
 - **幂等靠渲染时生成的 id。** 每次渲染给每个按钮一个新 UUID（快捷记录上有五个按钮，各用各的），点击数据里带着它，连点同一个按钮、任务重试都落在同一条记录上。撤销过的也算存在，不会复活。
 - **判断逻辑都在 `packages/shared/src/domain/widget.ts`：** 能不能写、写什么、显示什么。未登录、没有家庭、只看回忆、没有宝宝时不写也不显示记录。
-- **数据新到什么时候要如实显示。** 没有远程推送，家人的记录只在 App 同步时才到：App 在前台时、点击小工具之后、系统定时刷新时（约 30 分钟，厂商可能更久）。超过 30 分钟没同步时，小工具上显示最后一次同步的时间（`WIDGET_SYNC_STALE_MS`）。
+- **数据新到什么时候要如实显示。** 没有远程推送（F-47），家人的记录只在这台手机同步时才到：App 在前台时（长轮询，马上到）、点击小工具之后、后台定时刷新时。超过 30 分钟没同步时，小工具上显示最后一次同步的时间（`WIDGET_SYNC_STALE_MS`）。
+- **后台定时刷新有两路，走同一段代码。** 小工具自己的 `updatePeriodMillis`（30 分钟，系统允许的最短）靠系统给 App 发广播，不少厂商会拦掉；所以 `modules/widget-refresh` 再用 WorkManager 排一个 15 分钟（WorkManager 允许的最短）的周期任务。这个任务不跑 JS，只给桌面上的**一个**小工具发一次更新，后面和系统定时刷新一样走 `handleWidgetTick`：距离上次同步超过 10 分钟就同步一轮，再重画全部小工具。只发一个，是因为每个小工具各起一个后台任务的话，会各自同步、各自重画全部。桌面上没有小工具时不排这个任务：放上、移走小工具和打开 App 时都会重新判断，任务跑的时候发现小工具都没了也会取消自己。没用 expo-background-task：它的任务跑完 2 秒后，没有界面时会销毁 ReactHost（`RNHeadlessAppLoader.invalidateApp`），小工具的后台任务用的是同一个，正在写的点击会被打断（读代码确认，没有实际碰到）。系统和厂商仍然可能推迟这个任务（省电、Doze、小米等的自启动限制），所以只能说“通常 15–30 分钟内”。
+- **数据变了就重画，App 不在前台时不等。** 在前台时合并 800 ms 内的变化再画；不在前台时 JS 定时器不走（见 PITFALLS），马上画，靠 `refreshWidgets` 合并：排着还没开始的那一次开始时才读数据，期间再要重画就等它。
 - **显示的是位图，不能走字。** 只写绝对时间（`22:10 睡着`、`约 23:40 该喂了`），不写“已睡 1 小时”。
 - **深浅两份一起给。** `renderWidget({ light, dark })`，系统按手机的深色模式选，切换时不用等刷新。今日汇总的节奏条拼成 SVG 交给 `SvgWidget`，宽度取 `widgetInfo.width`。
 - **App 里的“桌面小工具”页**（家人页设置）用 `requestPinWidget` 请桌面弹出添加窗口，有的桌面把第三方小工具藏得很深（见 PITFALLS）。

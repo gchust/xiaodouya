@@ -1,5 +1,6 @@
 import { parseWidgetAction } from '@xiaodouya/shared';
 import type { WidgetTaskHandler } from 'react-native-android-widget';
+import { WidgetRefreshNative } from '../../modules/widget-refresh';
 import { handleWidgetClick, handleWidgetTick, refreshWidgets } from './controller';
 
 /**
@@ -14,6 +15,8 @@ export const widgetTaskHandler: WidgetTaskHandler = async ({
   clickActionData,
   renderWidget,
 }) => {
+  // 放上、移走小工具都会走到这里：有小工具时排上后台定时刷新，最后一个移走时取消。
+  void WidgetRefreshNative?.schedule().catch(() => {});
   if (widgetAction === 'WIDGET_DELETED') return;
   try {
     const action = clickAction === 'RECORD' ? parseWidgetAction(clickActionData) : null;

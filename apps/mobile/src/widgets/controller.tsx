@@ -17,7 +17,7 @@ import {
   widgetBabyId,
 } from '@xiaodouya/shared';
 import * as Crypto from 'expo-crypto';
-import { Platform } from 'react-native';
+import { AppState, Platform } from 'react-native';
 import {
   requestWidgetUpdate,
   type WidgetInfo,
@@ -170,31 +170,63 @@ async function renderAll(core: CoreServices): Promise<void> {
   );
 }
 
+/**
+ * 排进队列、还没开始画的那一次。它开始时才读数据，排队期间的变化都会画上，
+ * 这时再要重画就等它，不用再排一次。
+ */
+let queuedRefresh: { done: Promise<void> } | null = null;
+
 /** 重画桌面上所有小工具。没有放小工具时这里几乎没有开销。 */
-export async function refreshWidgets(core?: CoreServices): Promise<void> {
-  if (Platform.OS !== 'android') return;
-  try {
-    const services = core ?? (await getCoreServices());
-    await queue(() => renderAll(services));
-  } catch {
-    // 小工具刷新失败不能影响 App 本身，下一次写入或系统定时刷新会再试。
-  }
+export function refreshWidgets(core?: CoreServices): Promise<void> {
+  if (Platform.OS !== 'android') return Promise.resolve();
+  if (queuedRefresh) return queuedRefresh.done;
+  const slot = { done: Promise.resolve() };
+  queuedRefresh = slot;
+  slot.done = (async () => {
+    try {
+      const services = core ?? (await getCoreServices());
+      await queue(async () => {
+        if (queuedRefresh === slot) queuedRefresh = null;
+        await renderAll(services);
+      });
+    } catch {
+      // 小工具刷新失败不能影响 App 本身，下一次写入或系统定时刷新会再试。
+    } finally {
+      if (queuedRefresh === slot) queuedRefresh = null;
+    }
+  })();
+  return slot.done;
 }
 
 let refreshTimer: ReturnType<typeof setTimeout> | null = null;
 
-/** 合并短时间内的多次变化，同步一批记录时不用重画几百次。 */
+function refreshWithAvatar(): void {
+  void refreshWidgets();
+  // 头像换了、删了或者开关变了：先照旧画，准备好头像文件后再画一次，不让下载拖慢记录的显示。
+  void getCoreServices()
+    .then(updateWidgetAvatar)
+    .then((changed) => (changed ? refreshWidgets() : undefined))
+    .catch(() => {});
+}
+
+/**
+ * 在前台时合并短时间内的多次变化，同步一批记录时不用重画几百次。
+ *
+ * App 不在前台时 React Native 的 JS 定时器是停着的（没有后台任务在跑时），等下去要到下次打开 App
+ * 才画：在 App 里记完马上回桌面，小工具就一直是旧的（见 PITFALLS）。所以这时马上画，
+ * 靠 `refreshWidgets` 合并。
+ */
 export function scheduleWidgetRefresh(): void {
   if (Platform.OS !== 'android') return;
   if (refreshTimer) clearTimeout(refreshTimer);
+  refreshTimer = null;
+  if (AppState.currentState !== 'active') {
+    refreshWithAvatar();
+    return;
+  }
   refreshTimer = setTimeout(() => {
     refreshTimer = null;
-    void refreshWidgets();
-    // 头像换了、删了或者开关变了：先照旧画，准备好头像文件后再画一次，不让下载拖慢记录的显示。
-    void getCoreServices()
-      .then(updateWidgetAvatar)
-      .then((changed) => (changed ? refreshWidgets() : undefined))
-      .catch(() => {});
+    refreshWithAvatar();
   }, REFRESH_DEBOUNCE_MS);
 }
 
