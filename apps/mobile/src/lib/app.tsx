@@ -28,6 +28,7 @@ import {
   useSyncExternalStore,
 } from 'react';
 import { AppState } from 'react-native';
+import { WidgetRefreshNative } from '../../modules/widget-refresh';
 import { getCoreServices } from '../data/services';
 import type { SqliteDb } from '../data/sqlite';
 import type { RecordStore, Snapshot } from '../data/store';
@@ -300,6 +301,8 @@ export function AppProvider({ children, fallback }: { children: ReactNode; fallb
   useEffect(() => {
     if (!services) return;
     scheduleWidgetRefresh();
+    // 升级前就放着小工具的人，第一次打开新版时排上后台定时刷新。
+    void WidgetRefreshNative?.schedule().catch(() => {});
     const unsubscribe = services.store.subscribe(scheduleWidgetRefresh);
     const appSub = AppState.addEventListener('change', scheduleWidgetRefresh);
     return () => {
