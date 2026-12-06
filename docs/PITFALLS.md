@@ -171,6 +171,7 @@
 - **嵌套的 `Text` 会继承外层的 `maxFontSizeMultiplier`。** F-151 给 26 号的数值设了 1.2 倍上限，套在里面的 13 号单位 `kg` 也跟着只放大 1.2 倍，2 倍字体下旁边的标签很大、单位很小。不限制的字要明确传 0（`lib/fontScale.ts` 就是这样），不传就是继承。
 - **Android 14 起系统字体是非线性放大的。** `font_scale` 2.0 时 13sp 放大到约 2 倍，32sp 的计时器只放大约 1.4 倍。大字被撑破的往往不是大数字本身，而是放小字的定宽、定高容器（时间线 44 宽的钟点列、88 高的按钮、44 宽的标签）。走查要真的在模拟器上调字体看，不要按倍数心算。
 - **RN 0.88 里量位置的 ref 要写 `useRef<HostInstance>`。** 照老习惯写 `useRef<View>`，`View` 现在是函数组件的类型，`tsc` 报的是 `measureInWindow` 不存在、回调参数是 `any`，看不出是 ref 类型错了。`HostInstance` 从 `react-native` 直接导入（F-172 的时、分下拉）。
+- **App 不在前台时 JS 定时器不走，放进 `setTimeout` 的事要等下次打开 App 才做。** RN 的 `JavaTimerManager` 在 `onHostPause` 之后停掉定时器，只有 Headless JS 任务在跑时才走；Promise 和网络回调照常。小工具的重画原来都经过 800 ms 的 `setTimeout` 合并，AppState 变成 background 时又重新排了一次：在 App 里记完马上回桌面，小工具一直是旧的，再打开 App 才更新（2026-12-06 用修复前的 APK 在模拟器上复现：记好 30 秒后还是“还没有喂奶记录”，打开 App 再回桌面立刻变了）。App 离开前台时要做完的事不能靠定时器，`scheduleWidgetRefresh` 在不在前台时直接画。
 
 ## Android 构建和模拟器
 
@@ -212,6 +213,7 @@
 - **在仓库外的目录里调 `apksigner` 会报 `mise ERROR No version is set for shim: java`。** mise 的 shim 按当前目录找 `.mise.toml`，scratchpad 里找不到。用 `env PATH=$(mise where java)/bin:/usr/bin:/bin apksigner …`，或者先回到仓库目录。
 - **本机模拟器和 CI 的模拟器装的 App 不一样，“装了才显示”的界面两边看到的不同。** 本机是 `google_apis` 镜像，有 Google Messages、Gmail、Chrome；CI 是 `default`（AOSP），没有任何聊天 App，短信也不一定有。分享按钮（F-139）的 E2E 不能指望模拟器自带的 App，E2E 构建里由 `plugins/with-e2e-share-target.js` 让 App 自己登记一个收文字分享的测试 Activity。
 - **别的库可能已经在合并后的清单里声明了 `<queries>`。** expo-sharing 自带 `ACTION_SEND */*` 的查询，所以不写也能查到收文字分享的 App；`share-targets` 模块还是自己声明了 `text/plain` 那一条，换掉 expo-sharing 时不会悄悄失效。看合并结果用 `android/app/build/intermediates/merged_manifests/release/processReleaseManifest/AndroidManifest.xml`。
+- **这台模拟器的 Pixel 桌面用 adb 移不走小工具。** 2026-12-06 试过：`input swipe` 长按只进入调整大小；`input draganddrop` 没反应；`input motionevent` 按住拖到顶部能拖起来，但顶部没有“移除”，松手后小工具还在（`dumpsys appwidget` 仍登记着）。要验证“移走小工具之后”的行为，换一个有移除入口的桌面，或者卸载重装 App（会连同所有小工具一起清掉，不是同一件事）。
 
 ## 依赖和环境
 
