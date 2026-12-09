@@ -101,7 +101,7 @@ describe('记喂奶小工具', () => {
     const nodes = tree('FeedWidget', [fed]);
     expect(clocks(nodes)).toHaveLength(1);
     expect(clocks(nodes)[0]?.format).toBe('H:mm');
-    expect(clocks(nodes)[0]?.timeZone).toMatch(/^GMT(-\d\d:\d\d)?$/);
+    expect(clocks(nodes)[0]?.timeZone).toMatch(/^GMT([+-]\d\d:\d\d)?$/);
     expect(texts(nodes)).toContain('距上次喂奶 · 14:15');
     // 奶量只出现在按钮上：那是这一下要记的。
     expect(texts(nodes).filter((x) => x.includes('120ml'))).toEqual(['＋ 120ml']);
