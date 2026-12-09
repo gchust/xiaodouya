@@ -30,6 +30,7 @@ import { applyLocale } from '../lib/locale';
 import { readStoredSession } from '../lib/storedSession';
 import { runWidgetAction } from './actions';
 import { readWidgetAvatar, updateWidgetAvatar } from './avatarCache';
+import { createWidgetFeedback } from './feedback';
 import { createPendingTaps, idsWithPending } from './pending';
 import { readWidgetPrefs } from './prefs';
 import { createQueue } from './queue';
@@ -37,7 +38,6 @@ import {
   buttonOf,
   renderWidgetFor,
   type ShownWidgetView,
-  type WidgetFeedback,
   type WidgetIds,
   type WidgetName,
   type WidgetSize,
@@ -55,7 +55,7 @@ const SYNC_LIMIT_MS = 15_000;
 /** 系统定时刷新时，距离上次同步超过这么久才再同步，省电。 */
 const STALE_SYNC_MS = 10 * 60_000;
 
-const feedback = new Map<WidgetName, WidgetFeedback>();
+const feedback = createWidgetFeedback(FEEDBACK_MS);
 const pending = createPendingTaps();
 /**
  * 最近一次算出来的显示。点击时先用它画“记录中…”，不用等读数据库；进程刚被拉起时没有，
@@ -146,15 +146,24 @@ function sizeOf(info?: Pick<WidgetInfo, 'width' | 'height'>): WidgetSize | undef
 }
 
 function renderCurrent(name: WidgetName, view: WidgetView, info?: WidgetInfo) {
-  const tap = pending.get(name, Date.now());
+  const now = Date.now();
+  const tap = pending.get(name, now);
   return renderWidgetFor(
     name,
     view,
     idsWithPending(newIds(), tap),
-    feedback.get(name),
+    feedback.get(name, now),
     sizeOf(info),
     tap ? buttonOf(tap) : undefined,
   );
+}
+
+/**
+ * 清除“已记好”的临时提示：用户已经点开 App（比如从“修改或撤销”进来改时间）后，
+ * 回到桌面时要立刻显示最新的“过了多久”，不能再停在旧的“已记好”钟点上。
+ */
+export function clearWidgetFeedback(): boolean {
+  return feedback.clearAll();
 }
 
 /** 只能在队列里调用。 */
@@ -301,12 +310,16 @@ export async function handleWidgetClick(
       pending.finish(name, action);
       const view = await loadWidgetView(core);
       if (result.kind === 'write') {
-        feedback.set(name, {
-          eventId: result.id,
-          title: feedbackTitle(action, view, result.data),
-          at: feedbackAt(result.data),
-          button: buttonOf(action),
-        });
+        feedback.set(
+          name,
+          {
+            eventId: result.id,
+            title: feedbackTitle(action, view, result.data),
+            at: feedbackAt(result.data),
+            button: buttonOf(action),
+          },
+          Date.now(),
+        );
       }
       if (result.kind !== 'write') {
         // 没有写入（重复点击、状态已经变了、没有权限）：只把显示更新成现在的真实状态。
@@ -321,13 +334,14 @@ export async function handleWidgetClick(
   }
   if (plan.kind !== 'write') return;
   await refreshWidgets(core);
-  // 先让用户看到“已记录”，再同步；同步慢或者没网都不影响这条记录已经存好。
-  await Promise.all([delay(FEEDBACK_MS), syncInBackground(core).catch(() => {})]);
-  await queue(async () => {
-    // 这几秒里又点了同一个小工具时，提示已经换成新的那条，不能把它删掉。
-    if (feedback.get(name)?.eventId === plan.id) feedback.delete(name);
-    await renderAll(core);
-  }).catch(() => {});
+  // 提示到点就撤回，不等后台同步结束（弱网或离线时同步要等满 15 秒）；
+  // 但仍然等两者都结束再退出后台任务，保证同步不会被系统提前收走。
+  const clearAfterFeedback = delay(FEEDBACK_MS).then(() =>
+    queue(async () => {
+      if (feedback.clearIf(name, plan.id)) await renderAll(core);
+    }).catch(() => {}),
+  );
+  await Promise.all([clearAfterFeedback, syncInBackground(core).catch(() => {})]);
 }
 
 export async function handleWidgetTick(

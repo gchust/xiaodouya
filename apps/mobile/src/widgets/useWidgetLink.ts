@@ -1,6 +1,7 @@
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useCallback, useEffect, useRef } from 'react';
 import { AppState, Linking } from 'react-native';
+import { clearWidgetFeedback, scheduleWidgetRefresh } from './controller';
 import { clearLinkInbox, subscribeLinkInbox } from './linkInbox';
 import { linkFromParams, linkKey, parseWidgetLink, type WidgetLink } from './links';
 
@@ -36,6 +37,7 @@ export function useWidgetLink(handlers: {
     const now = Date.now();
     if (lastHandled.key === key && now - lastHandled.at < DUPLICATE_WINDOW_MS) return;
     lastHandled = { key, at: now };
+    if (clearWidgetFeedback()) scheduleWidgetRefresh();
     if (link.kind === 'event') latest.current.openEvent(link.id);
     else latest.current.openFeed();
   }, []);

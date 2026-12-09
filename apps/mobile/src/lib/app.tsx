@@ -36,7 +36,7 @@ import type { SyncEngine, SyncEvents, SyncStatus } from '../data/syncEngine';
 import type { UploadQueue } from '../data/uploadQueue';
 import { useFeedback } from '../ui/overlays';
 import { clearWidgetAvatars } from '../widgets/avatarCache';
-import { scheduleWidgetRefresh } from '../widgets/controller';
+import { clearWidgetFeedback, scheduleWidgetRefresh } from '../widgets/controller';
 import { shouldOfferVerifyStep } from './accountLogic';
 import { type Api, ApiFailure } from './api';
 import { forgetUpdateDownloads } from './appUpdateRuntime';
@@ -300,11 +300,15 @@ export function AppProvider({ children, fallback }: { children: ReactNode; fallb
   // biome-ignore lint/correctness/useExhaustiveDependencies: me 变化正是要触发刷新的原因。
   useEffect(() => {
     if (!services) return;
+    if (AppState.currentState === 'active') clearWidgetFeedback();
     scheduleWidgetRefresh();
     // 升级前就放着小工具的人，第一次打开新版时排上后台定时刷新。
     void WidgetRefreshNative?.schedule().catch(() => {});
     const unsubscribe = services.store.subscribe(scheduleWidgetRefresh);
-    const appSub = AppState.addEventListener('change', scheduleWidgetRefresh);
+    const appSub = AppState.addEventListener('change', (state) => {
+      if (state === 'active') clearWidgetFeedback();
+      scheduleWidgetRefresh();
+    });
     return () => {
       unsubscribe();
       appSub.remove();
@@ -484,12 +488,14 @@ export function AppProvider({ children, fallback }: { children: ReactNode; fallb
       },
       syncNow: () => engine.syncNow(),
       async write(collection, data, id) {
+        clearWidgetFeedback();
         const recordId = id ?? Crypto.randomUUID();
         await store.write(collection, recordId, data);
         void engine.syncNow();
         return recordId;
       },
       async remove(id) {
+        clearWidgetFeedback();
         await store.remove(id);
         void engine.syncNow();
       },
