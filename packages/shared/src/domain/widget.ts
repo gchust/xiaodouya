@@ -399,17 +399,27 @@ export const WIDGET_ELAPSED_MAX_MS = 20 * 3_600_000;
 /**
  * “过了多久”要自己走字：小工具是一张图，最快 30 分钟重画一次，画上去的“2 小时前”
  * 过一会儿就是错的，而有人会照着它决定喂不喂。桌面上放的是系统的时钟控件（每分钟自己更新），
- * 把它的时区设成“这条记录在 UTC 的几点几分”的负数，它读出来的就是过了几小时几分。
+ * 把它的时区偏移设成“这条记录在 UTC 的几点几分”在模 24 小时下的负值，它读出来的就是过了几小时几分。
  * 用的是日历时间，手机重启后也不用重画。原生部分见 `patches/react-native-android-widget.patch`。
+ *
+ * 偏移必须留在 ±12 小时内：`java.time.ZoneOffset` 只接受 -18:00 到 +18:00，超过 18 小时
+ * （比如 UTC 18:01–23:59，即北京时间凌晨 2:01–7:59）写成 `GMT-18:xx` 到 `GMT-23:xx` 时，
+ * Android 15 的 `TextClock` 会直接把桌面崩掉，Android 16 会捕获异常并退回手机本地时区，
+ * 大字就会变成当前钟点而不是“过了多久”。超过 12 小时改成正向补数 `GMT+(24h - m)`，
+ * 模 24 小时读数完全一样，且所有时刻都在 `-12:00` 到 `+11:59` 内。
  *
  * 太久以前（见 `WIDGET_ELAPSED_MAX_MS`）和将来的记录返回 null，改写钟点。
  */
 export function widgetElapsedClock(since: number, now: number): { timeZone: string } | null {
   if (since > now || now - since >= WIDGET_ELAPSED_MAX_MS) return null;
-  const minutes = Math.floor(since / 60_000) % 1440;
+  const minutes = ((Math.floor(since / 60_000) % 1440) + 1440) % 1440;
   if (minutes === 0) return { timeZone: 'GMT' };
   const two = (n: number) => String(n).padStart(2, '0');
-  return { timeZone: `GMT-${two(Math.floor(minutes / 60))}:${two(minutes % 60)}` };
+  if (minutes <= 720) {
+    return { timeZone: `GMT-${two(Math.floor(minutes / 60))}:${two(minutes % 60)}` };
+  }
+  const forward = 1440 - minutes;
+  return { timeZone: `GMT+${two(Math.floor(forward / 60))}:${two(forward % 60)}` };
 }
 
 /** 小工具上的称呼最多几个字。再长小工具的上排也放不下，显示时还会按宽度截短（`shortBabyName`）。 */
