@@ -23,6 +23,7 @@
       "setup": ["onboard"],
       "flows": [
         "02b_breastfeeding",
+        "02c_timeline_gaps",
         "09_growth",
         "09a_growth_curves",
         "10_vaccine",

@@ -1,0 +1,70 @@
+# 时间线两行之间写间隔：今天页、全部记录页都有，搜索时不写。
+# 放在 02b 后面：这一组这时今天还没有别的记录，两条尿布在时间线上挨着。
+# 两次保存之间可能跨过一分钟，所以间隔认 15 或 16 分钟。测试用的记录最后删掉。
+appId: com.gchust.xiaodouya
+---
+- launchApp
+- extendedWaitUntil:
+    visible: { id: today-screen }
+    timeout: 30000
+
+- tapOn: { id: action-diaper }
+- tapOn: { id: offset-15 }
+- tapOn: { id: diaper-wee }
+- extendedWaitUntil:
+    visible: 换尿布 · 尿尿
+    timeout: 15000
+- tapOn: { id: action-diaper }
+- tapOn: { id: diaper-poo }
+- extendedWaitUntil:
+    visible: 换尿布 · 便便
+    timeout: 15000
+
+# ─── 今天页 ───────────────────────────────────────
+- assertVisible:
+    id: timeline-gap
+- assertVisible: "1[56]分钟"
+- takeScreenshot: .artifacts/e2e-02c-today-gap
+
+# ─── 全部记录页：同一天里也写，搜索结果之间不写 ───────
+- scrollUntilVisible:
+    element: { id: records-open }
+- tapOn: { id: records-open }
+- extendedWaitUntil:
+    visible: { id: records-screen }
+    timeout: 10000
+- assertVisible: "1[56]分钟"
+- tapOn: { id: records-filter-diaper }
+- assertVisible: "1[56]分钟"
+- takeScreenshot: .artifacts/e2e-02c-records-gap
+- tapOn: { id: records-search }
+- inputText: 换尿布
+- extendedWaitUntil:
+    visible: { id: records-search-count }
+    timeout: 10000
+- assertVisible: 换尿布 · 便便
+- assertVisible: 换尿布 · 尿尿
+- assertNotVisible: { id: timeline-gap }
+- hideKeyboard
+- tapOn: { id: records-back }
+- extendedWaitUntil:
+    visible: { id: today-screen }
+    timeout: 10000
+
+# ─── 删掉测试用的记录 ───────────────────────────────
+- scrollUntilVisible:
+    element: 换尿布 · 便便
+    direction: UP
+- tapOn: 换尿布 · 便便
+- tapOn: { id: event-delete }
+- tapOn: { id: delete-sheet-confirm }
+- extendedWaitUntil:
+    notVisible: 换尿布 · 便便
+    timeout: 15000
+- tapOn: 换尿布 · 尿尿
+- tapOn: { id: event-delete }
+- tapOn: { id: delete-sheet-confirm }
+- extendedWaitUntil:
+    notVisible: 换尿布 · 尿尿
+    timeout: 15000
+- assertNotVisible: { id: timeline-gap }

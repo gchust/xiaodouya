@@ -27,6 +27,7 @@ import {
   TAP_HOLD_MS,
   t,
   timelineEntries,
+  timelineGapBelow,
   todayInsight,
   type Units,
   vaccineReminderText,
@@ -407,13 +408,14 @@ export function TodayScreen() {
             <Muted style={{ fontSize: 13, lineHeight: 20 }}>{t().today.emptyTimeline}</Muted>
           </View>
         ) : (
-          recent.map((entry) => (
+          recent.map((entry, i) => (
             <TimelineRow
               key={entry.id}
               id={entry.id}
               event={entry.data}
               now={now}
               units={units}
+              gapMinutes={timelineGapBelow(recent, i)}
               onPress={() =>
                 sheet.open(describeEvent(entry.data, now, units), () => (
                   <EventActionsSheet id={entry.id} event={entry.data} />
@@ -600,6 +602,7 @@ export function TimelineRow({
   units,
   onPress,
   terms = noTerms,
+  gapMinutes,
 }: {
   id: string;
   event: EventData;
@@ -608,32 +611,55 @@ export function TimelineRow({
   onPress: () => void;
   /** 全部记录页搜索时要高亮的词（issue #109）。 */
   terms?: readonly string[];
+  /** 和下面一行隔了多久（`timelineGapMinutes`），有就写在分隔线中间。 */
+  gapMinutes?: number;
 }) {
   const sub = [event.note, event.byName].filter(Boolean).join(' · ');
   const title = describeEvent(event, now, units);
   return (
-    <Pressable
-      testID={`event-row-${id}`}
-      accessibilityRole="button"
-      accessibilityLabel={title}
-      onPress={onPress}
-      style={s.row}
+    <>
+      <Pressable
+        testID={`event-row-${id}`}
+        accessibilityRole="button"
+        accessibilityLabel={title}
+        onPress={onPress}
+        style={[s.row, gapMinutes !== undefined && s.rowGapBelow]}
+      >
+        <Mono style={s.rowTime}>{formatClock(event.at)}</Mono>
+        <View style={{ width: 14, paddingTop: 6 }}>
+          <Dot color={colors[event.type]} size={8} />
+        </View>
+        <View style={{ flex: 1, gap: 2 }}>
+          <Text style={s.rowTitle}>
+            <Highlighted text={title} terms={terms} />
+          </Text>
+          {sub ? (
+            <Muted style={{ fontSize: 11 }}>
+              <Highlighted text={sub} terms={terms} />
+            </Muted>
+          ) : null}
+        </View>
+      </Pressable>
+      {gapMinutes !== undefined ? <TimelineGap minutes={gapMinutes} /> : null}
+    </>
+  );
+}
+
+/** 两行之间的分隔线，间隔写在正中。只是显示，点不到。 */
+function TimelineGap({ minutes }: { minutes: number }) {
+  const text = formatDuration(minutes * 60_000);
+  return (
+    <View
+      testID="timeline-gap"
+      style={s.gap}
+      pointerEvents="none"
+      accessible
+      accessibilityLabel={t().today.timelineGapA11y(text)}
     >
-      <Mono style={s.rowTime}>{formatClock(event.at)}</Mono>
-      <View style={{ width: 14, paddingTop: 6 }}>
-        <Dot color={colors[event.type]} size={8} />
-      </View>
-      <View style={{ flex: 1, gap: 2 }}>
-        <Text style={s.rowTitle}>
-          <Highlighted text={title} terms={terms} />
-        </Text>
-        {sub ? (
-          <Muted style={{ fontSize: 11 }}>
-            <Highlighted text={sub} terms={terms} />
-          </Muted>
-        ) : null}
-      </View>
-    </Pressable>
+      <View style={s.gapRule} />
+      <Muted style={s.gapText}>{text}</Muted>
+      <View style={s.gapRule} />
+    </View>
   );
 }
 
@@ -745,11 +771,21 @@ const s = themedStyles(() => ({
   row: {
     flexDirection: 'row',
     gap: 8,
-    paddingVertical: 9,
+    paddingVertical: 10,
     alignItems: 'flex-start',
     borderBottomWidth: 1,
     borderBottomColor: colors.track,
   },
+  rowGapBelow: { borderBottomWidth: 0 },
+  // 字高跟着系统字号变，负边距只吃掉上下两行的一部分内边距，大字体下也不压到文字。
+  gap: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    marginVertical: -4,
+  },
+  gapRule: { flex: 1, height: 1, backgroundColor: colors.track },
+  gapText: { fontSize: 11 },
   rowTime: { minWidth: 44, fontSize: 12, color: colors.muted, paddingTop: 1 },
   rowTitle: { fontSize: 14, color: colors.ink },
   nutritionEntry: {

@@ -166,6 +166,26 @@ export function timelineEntries<E extends { data: EventData }>(
     .slice(0, TIMELINE_LIMIT);
 }
 
+/**
+ * 时间线上相邻两行（`newerAt` 在上）之间写的间隔，单位分钟。
+ * 按两行显示的钟点相减，不按毫秒：`14:23` 和 `10:58` 写 3小时25分，和读者心算的一样。
+ * 同一分钟的两条（换尿布顺手记了喂奶）不写，顺序不对时也不写。
+ */
+export function timelineGapMinutes(newerAt: number, olderAt: number): number | undefined {
+  const minutes = Math.floor(newerAt / 60_000) - Math.floor(olderAt / 60_000);
+  return minutes >= 1 ? minutes : undefined;
+}
+
+/** 列表（新的在前）第 `index` 行和下一行之间的间隔，见 `timelineGapMinutes`。最后一行没有。 */
+export function timelineGapBelow(
+  rows: readonly { data: { at: number } }[],
+  index: number,
+): number | undefined {
+  const row = rows[index];
+  const next = rows[index + 1];
+  return row && next ? timelineGapMinutes(row.data.at, next.data.at) : undefined;
+}
+
 export interface DayGroup<T> {
   dayStart: number;
   data: T[];
