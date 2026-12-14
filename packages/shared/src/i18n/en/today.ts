@@ -30,6 +30,7 @@ export const today: Catalog['today'] = {
   past24h: 'Past 24 hours',
   emptyTimeline:
     'Every feed, diaper and sleep will be listed here by time. Tap a button above to start.',
+  timelineGapA11y: (duration) => `${duration} apart`,
   viewAll: 'See all records',
   allRecords: 'All records ›',
   backfillA11y: 'Add a past record',

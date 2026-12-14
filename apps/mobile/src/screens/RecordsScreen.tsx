@@ -6,6 +6,7 @@ import {
   parseSearchQuery,
   startOfLocalDay,
   t,
+  timelineGapBelow,
 } from '@xiaodouya/shared';
 import { useRouter } from 'expo-router';
 import { useDeferredValue, useMemo, useState } from 'react';
@@ -169,7 +170,7 @@ export function RecordsScreen() {
             ) : null}
           </View>
         )}
-        renderItem={({ item }) => (
+        renderItem={({ item, index, section }) => (
           <View style={s.item}>
             <TimelineRow
               id={item.id}
@@ -177,6 +178,9 @@ export function RecordsScreen() {
               now={now}
               units={units}
               terms={terms}
+              // 同一天里才写（每天是一段）。筛选类型时就是同类记录的间隔；搜索结果之间
+              // 隔着没搜到的记录，写了会被当成两次之间什么也没发生，所以不写。
+              gapMinutes={searching ? undefined : timelineGapBelow(section.data, index)}
               onPress={() => {
                 if (!canWrite) return;
                 sheet.open(describeEvent(item.data, Date.now(), units), () => (

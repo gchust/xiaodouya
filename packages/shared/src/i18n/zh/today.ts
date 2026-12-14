@@ -29,6 +29,8 @@ export const today = {
   nutrition: '奶粉营养',
   past24h: '过去 24 小时',
   emptyTimeline: '这里会按时间列出每一次喂奶、换尿布和睡眠。点上面的按钮开始吧。',
+  /** 时间线两行之间的间隔，读屏用；`duration` 是 `3小时25分`。 */
+  timelineGapA11y: (duration: Text) => `间隔 ${duration}`,
   viewAll: '查看全部记录',
   allRecords: '全部记录 ›',
   backfillA11y: '补记以前的记录',
