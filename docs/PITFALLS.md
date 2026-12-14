@@ -222,6 +222,7 @@
 - **`minio/minio` 镜像已无法公开拉取。** 本地和 CI 的 S3 用 `chrislusf/seaweedfs`。
 - **pnpm 11 有发布冷却期，拒绝发布不足 24 小时的包。** 不要关闭它，把版本固定到更早的发布。改了版本还报错就删掉 `node_modules`，旧锁文件缓存在里面。
 - **pnpm 11 用 `allowBuilds` 允许构建脚本。** 不是 `onlyBuiltDependencies`。
+- **慢网下 `pnpm install` 会卡在几个大包上，加长超时也没用。** 2026-12-14 新 worktree 安装时，`@biomejs/cli-linux-x64`、`expo-image`、`expo-modules-core`、`hermes-compiler` 等 7 个 10–50 MB 的包一直 `downloaded 0`，前两次报 `[23] The operation was aborted due to timeout`，`--config.fetch-timeout=900000` 后不报错、卡了 10 分钟；同一时间 `curl` 下同一个包 1.2 MB/s。`pnpm store add` 一次一个能成，多个一起又超时，而且装进去之后 `pnpm install` 照样认为缺包。能用的办法：`curl` 把缺的包按 registry 的路径（`名字/-/名字-版本.tgz`）下到一个目录，`python3 -m http.server` 起在本机，`NO_PROXY=127.0.0.1 pnpm install --frozen-lockfile --prefer-offline --config.registry=http://127.0.0.1:端口/`，已在 store 里的照常复用，缺几个看服务器的 404 日志补几个。
 - **慢网下 `expo install` 会超时。** 从 `node_modules/expo/bundledNativeModules.json` 取版本写进 `package.json`，再用长超时运行 `pnpm install`。
 - **Git worktree 里不能软链 `node_modules`。** `@xiaodouya/shared` 解析不到，每个 worktree 要自己 `pnpm install`。
 - **`pkill -f 模式` 会匹配到自己所在的 shell。** 模式出现在命令行里就会把脚本自己杀掉，后面的清理步骤不会执行。
