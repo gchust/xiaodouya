@@ -87,6 +87,7 @@
 - **已经上线后才加配额，要让超额的家庭什么都不丢。** 配额只拦新上传，不拦读、同步和删除，清理也不看配额。
 - **开发 SeaweedFS 的卷位用满后，写入新 Bucket 返回 500。** 它给每个 Bucket 单独分卷，`-volume.max=20` 用完就报 `No writable volume`，已有的 Bucket 不受影响。看起来像预签名出错，先看 S3 容器的日志。
 - **一天里跑很多轮服务端测试，也会把开发 SeaweedFS 写到已有的 Bucket 都 500。** 2026-12-15 两个会话各跑了十几轮 `pnpm test:server`，之后 `xiaodouya-dev` 这个已有的 Bucket 也写不进去：S3 容器日志是 `failed to find writable volumes for collection:xiaodouya-dev` 和 `create 7 volume, created 0: Not enough data nodes found`，磁盘只用了 30%，数据目录 7 GB、20 个卷位全占着。测试里的现象是 117 条失败，都是 `PUT 失败：500` 或 `expected 500 to be 200`，和代码无关。处理办法和磁盘满时一样：不动共用的容器，自己起一个（命令见“测试方法”里磁盘满的那一条），用 `TEST_S3_ENDPOINT` 重跑；`cloud-backup.test.ts` 写死了 59000，这时它的 6 条仍然失败（5 条是上传 500，“不确认就不恢复”是前面没恢复成导致的 `relation "families" does not exist`）。
+- **开发 SeaweedFS 满了不用删数据卷，先回收。** 上一条那次（2026-12-15）20 个卷位是这样占的：默认集合 7 个、`xiaodouya-dev` 7 个（7.5 GB，其中 1.8 GB 是已删除没回收的）、一个 0 个文件的空 Bucket `no-such-bucket-xyz` 占了 6 个（SeaweedFS 写入时自动建 Bucket，每个 Bucket 先占一批卷位；仓库里搜不到这个名字，不知道是哪次手动试出来的）。在容器里跑 `weed shell`：`lock`、`collection.delete -collection <空的那个> -apply`、`volume.vacuum -garbageThreshold 0.1`、`unlock`，之后上传恢复（`api.test.ts`“文件上传”11 条通过），开发数据没有动。先用 `collection.list` 看每个集合的 `fileCount`，只删 0 个文件的。
 - **账号删了，预签名上传链接还有效。** 手机上的上传可能在删除之后才到达，文件就永远留在存储里了。没传完的文件要等链接过期后再删一次。
 - **删除文件时存储配置已经没了。** `storage_configs` 随家庭级联删除，队列要带着配置的快照（Secret 仍是加密的）。删除也会连接用户填的地址，同样要过 SSRF 检查。
 - **缓存目录里也有用户的文件。** 打开过的证件（`open-*`）、成长册、导出文件和系统选择器的副本都在 `Paths.cache`，只清 `uploads/` 和图片缓存的话，退出后还留在手机上。
@@ -360,7 +361,7 @@
 - **E2E 里“昨天的某个时刻”和“过去 24 小时”放在一起，零点后就不成立。** 11a1 补记到昨天、再断言它不在过去 24 小时里：零点刚过时昨天 23 点、凌晨 3 点都还在 24 小时里，CI 在那个钟点跑就会红。要它一定在 24 小时外就用 `前天`（F-172）。
 - **删除后紧接着点页面底部的按钮，可能点在 Toast 的 `撤销` 上。** E2E 构建的 Toast 留 8 秒，页面短（只跑了依赖的流程）时 `补记` 正好在它下面，点下去刚删的记录又回来了，后面找不到菜单。先 `extendedWaitUntil notVisible toast-undo` 再点（11a1，F-172）。
 - **本机同时跑几套 `pnpm test:server` 会互相拖到超时。** 单独跑一套约 8–10 分钟；2026-12-15 两个工作区同时跑（另一个会话还在用模拟器，负载 18 左右），10 分钟的时限内都没跑完。多个分支要验证时排队串行跑，后台命令的时限放宽到 30 分钟以上。
-- **`data.test.ts` 的“S3 返回错误（如链接过期）时重新申请链接重试”在负载高时会失败。** 它用真实计时等 30 毫秒再断言重试了两次，机器忙的时候 30 毫秒不够，报 `expected 1 to be 2`。2026-12-15 `pnpm check` 里失败过一次，同一份代码重跑通过，单独连跑 5 次都过。遇到先重跑；还没有改成不依赖真实时间。
+- **断言前等固定的毫秒数、或者每条用例重新加载大模块的测试，机器忙时会失败。** 2026-12-15 两个会话同时跑检查和模拟器（负载 50–70）时反复遇到两种：① `data.test.ts` 的“S3 返回错误（如链接过期）时重新申请链接重试”等 30 毫秒就断言重试了两次，报 `expected 1 to be 2`；改成 `vi.waitFor` 等到重试真的发生。② `widgetRefresh.test.ts`、`widgetFeedback.test.ts` 每条用例 `vi.resetModules()` 后重新 `import` controller，光加载就超过默认的 5 秒时限，用例超时；这两个文件的时限放到 30 秒（断言用假定时器，不受影响）。改后负载 63 时 mobile 整套连跑两次 983 条都过，改之前同样负载下两次都有失败。`data.test.ts` 里还有 8 处固定的 `setTimeout` 等待没有动，再遇到按 ① 的办法改。
 - **Maestro 按 id 点遮罩，点的是它的正中，那里多半被弹层盖着。** `tapOn: { id: sheet-scrim }` 在高的弹层（`记下这一刻`）上点到的是弹层自己，什么都不会发生，这一步还是 COMPLETED。点遮罩用坐标 `point: "50%,10%"`（流程 14f）。
 - **Maestro 和默认的 `uiautomator dump` 都看得到对读屏隐藏的节点。** `importantForAccessibility="no-hide-descendants"` 藏起来的页面，Maestro 照样 `assertVisible`、照样点得到（F-180 试过：喂奶弹层开着时断言后面的 `action-diaper` 不可见，失败）。要核对“读屏看不到”，用 `adb shell uiautomator dump --compressed /dev/tty`，它只列对读屏重要的节点。好处是给页面加这类属性不会弄坏已有的流程。
 - **界面每秒重画时，Maestro 点不到几秒就收起的 Toast。** 亲喂计时每秒走一次字，Maestro 每一步都等界面静下来、取一次界面又要几秒：`tapOn: toast-undo` 找到了元素，真正点下去是 27 秒后，Toast（E2E 构建 8 秒）早就收了，点击落在下面的按钮上，这一步还显示 COMPLETED；紧跟着点则是找不到元素（F-176，本机模拟器）。要在这种画面上撤销，把入口做成画面上留得住的按钮；不动的页面上的 Toast，点了操作马上 `tapOn: toast-undo`，中间不截图、不做别的断言。
