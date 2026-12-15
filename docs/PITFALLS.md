@@ -218,6 +218,7 @@
 - **本机模拟器和 CI 的模拟器装的 App 不一样，“装了才显示”的界面两边看到的不同。** 本机是 `google_apis` 镜像，有 Google Messages、Gmail、Chrome；CI 是 `default`（AOSP），没有任何聊天 App，短信也不一定有。分享按钮（F-139）的 E2E 不能指望模拟器自带的 App，E2E 构建里由 `plugins/with-e2e-share-target.js` 让 App 自己登记一个收文字分享的测试 Activity。
 - **别的库可能已经在合并后的清单里声明了 `<queries>`。** expo-sharing 自带 `ACTION_SEND */*` 的查询，所以不写也能查到收文字分享的 App；`share-targets` 模块还是自己声明了 `text/plain` 那一条，换掉 expo-sharing 时不会悄悄失效。看合并结果用 `android/app/build/intermediates/merged_manifests/release/processReleaseManifest/AndroidManifest.xml`。
 - **这台模拟器的 Pixel 桌面用 adb 移不走小工具。** 2026-12-06 试过：`input swipe` 长按只进入调整大小；`input draganddrop` 没反应；`input motionevent` 按住拖到顶部能拖起来，但顶部没有“移除”，松手后小工具还在（`dumpsys appwidget` 仍登记着）。要验证“移走小工具之后”的行为，换一个有移除入口的桌面，或者卸载重装 App（会连同所有小工具一起清掉，不是同一件事）。
+- **模拟器默认是 12 小时制，App 从 F-179 起跟着它走。** 本机和 CI 的模拟器都是 en-US，没设过 `time_12_24` 时系统按语言给 12 小时制，App 里的钟点就是 `下午2:05`，流程里断言的 `14:05` 全都找不到。`e2e.sh` 每次尝试开始时 `adb shell settings put system time_12_24 24`，只有流程 18d 改成 12、跑完改回。不走 `e2e.sh` 手动看截图时先自己设一次；`expo-localization` 的 `getCalendars()[0].uses24hourClock` 每次调用都重新读，改完设置不用重装，重新打开 App 就行。
 
 ## 依赖和环境
 
