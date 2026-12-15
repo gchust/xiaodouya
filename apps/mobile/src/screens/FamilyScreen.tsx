@@ -30,6 +30,7 @@ import { formatLastSeen } from '../lib/dates';
 import { exportFamilyData } from '../lib/familyExport';
 import { ensureNotificationPermission } from '../lib/notifications';
 import { shareSettingsSub } from '../lib/share';
+import { signOutWarning } from '../lib/signOutWarning';
 import { canOpenStorage, storageSummaryText } from '../lib/storagePage';
 import { useTabScrollRef } from '../lib/tabScroll';
 import { useTheme } from '../lib/themePref';
@@ -120,19 +121,12 @@ export function FamilyScreen() {
 
   const signOut = () => {
     // 点的时候读一次就够了。订阅的话，每记一条，这一整页都要重画一遍。
-    const { pendingCount } = app.store.getSnapshot();
-    const unsynced = pendingCount > 0 || pendingFiles > 0;
+    const { pendingCount, waitingCount } = app.store.getSnapshot();
+    const warning = signOutWarning({ pendingCount, waitingCount, pendingFiles });
+    const unsynced = warning !== null;
     sheet.open(t().auth.signOut, () => (
       <>
-        <Muted style={{ fontSize: 13, lineHeight: 21 }}>
-          {unsynced
-            ? t().family.pendingWarn(
-                pendingCount ? t().family.pendingRecords(pendingCount) : '',
-                pendingCount && pendingFiles ? t().family.pendingAnd : '',
-                pendingFiles ? t().family.pendingFiles(pendingFiles) : '',
-              )
-            : t().family.signOutNote}
-        </Muted>
+        <Muted style={{ fontSize: 13, lineHeight: 21 }}>{warning ?? t().family.signOutNote}</Muted>
         <Button
           testID="signout-confirm"
           tone={unsynced ? 'outline' : 'accent'}

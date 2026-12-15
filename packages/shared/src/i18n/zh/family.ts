@@ -4,6 +4,11 @@ export const family = {
   cantRead: '暂时读不到，联网后再看',
   pendingWarn: (records: Text, and: Text, files: Text) =>
     `还有${records}${and}${files}没有传到服务器，退出后会丢失。建议联网（视频要连 Wi-Fi）传完后再退出。`,
+  /** 没传的都是在等家庭记录空间的记录：联网也传不上去，不建议“联网传完”。 */
+  pendingSpaceFullWarn: (n: number) =>
+    `还有 ${n} 条记录因为家庭的记录空间满了没有传到服务器，退出后会丢失。要等腾出空间后才传得上去。`,
+  /** 接在 pendingWarn 后面。 */
+  pendingSomeWaiting: (n: number) => `其中 ${n} 条记录在等家庭的记录空间，联网也传不上去。`,
   pendingRecords: (n: Text) => ` ${n} 条记录`,
   pendingAnd: '和',
   pendingFiles: (n: Text) => ` ${n} 个文件`,
