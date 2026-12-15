@@ -602,7 +602,7 @@ const PhotoRow = memo(function PhotoRow({
           <MediaImage media={cell} variant="thumb" style={StyleSheet.absoluteFill} />
           {cell.kind === 'video' ? (
             <View style={s.durationPill}>
-              <Mono weight="medium" style={{ fontSize: 10, color: colors.white }}>
+              <Mono weight="medium" style={{ fontSize: 11, color: colors.white }}>
                 ▶ {cell.durationMs ? formatMediaDuration(cell.durationMs) : ''}
               </Mono>
             </View>
@@ -851,7 +851,7 @@ const s = themedStyles(() => ({
     paddingHorizontal: 7,
     paddingVertical: 1,
   },
-  milestoneTagText: { fontSize: 10, color: colors.accentText },
+  milestoneTagText: { fontSize: 11, color: colors.accentText },
   cover: { height: 200, borderRadius: 14, overflow: 'hidden', backgroundColor: colors.line },
   morePill: {
     position: 'absolute',

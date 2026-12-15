@@ -12,6 +12,7 @@ import {
   mergeMediaEdit,
   parseCollectionData,
   planFeedReminders,
+  sleepHoursText,
   summarize24h,
   timelineEntries,
   todayInsight,
@@ -235,6 +236,15 @@ describe('补记和改时间之后的计算', () => {
   it('补记跨窗口的睡眠只算窗口内的部分', () => {
     const sleep: EventData = { type: 'sleep', at: now - 26 * HOUR, endAt: now - 22 * HOUR };
     expect(summarize24h([sleep], now).sleepMs).toBe(2 * HOUR);
+  });
+
+  it('摘要里没睡写 0，不写 0.0；睡了就留一位小数', () => {
+    expect(sleepHoursText(0)).toBe('0');
+    expect(sleepHoursText(2 * 60_000)).toBe('0');
+    expect(sleepHoursText(3 * 60_000)).toBe('0.1');
+    expect(sleepHoursText(HOUR)).toBe('1.0');
+    expect(sleepHoursText(1.5 * HOUR)).toBe('1.5');
+    expect(sleepHoursText(-5)).toBe('0');
   });
 
   it('给开着的睡眠补上结束时间后，不再算睡着', () => {

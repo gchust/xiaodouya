@@ -67,8 +67,15 @@ appId: com.gchust.xiaodouya
 - hideKeyboard
 - tapOn: { id: field-password }
 - inputText: correct-horse-1
-- hideKeyboard
-- tapOn: { id: auth-submit }
+# 密码默认不显示；点“显示”能核对打的字，再点一下收回去。
+- assertNotVisible: correct-horse-1
+- tapOn: { id: field-password-toggle }
+- assertVisible: correct-horse-1
+- takeScreenshot: .artifacts/e2e-19-password-shown
+- tapOn: { id: field-password-toggle }
+- assertNotVisible: correct-horse-1
+# 键盘上的“完成”直接登录，不用收起键盘再去找按钮。
+- pressKey: Enter
 # 本地已清空，要先等第一次同步
 - extendedWaitUntil:
     visible: { id: today-screen }

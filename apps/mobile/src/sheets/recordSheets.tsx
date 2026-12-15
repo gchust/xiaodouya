@@ -1597,7 +1597,7 @@ const s = themedStyles(() => ({
     gap: 6,
   },
   moreLabel: { fontSize: 14, color: colors.ink, textAlign: 'center' },
-  moreSub: { fontSize: 10, color: colors.muted, textAlign: 'center' },
+  moreSub: { fontSize: 11, color: colors.muted, textAlign: 'center' },
   hint: { fontSize: 12, lineHeight: 19 },
   vaccineOption: { paddingHorizontal: 14, paddingVertical: 13, borderRadius: 12 },
 }));

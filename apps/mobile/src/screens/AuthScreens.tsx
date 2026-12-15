@@ -10,7 +10,7 @@ import {
   scaleFor,
   t,
 } from '@xiaodouya/shared';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { KeyboardAvoidingView, Linking, Platform, Pressable, ScrollView, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { consentSegments } from '../lib/accountLogic';
@@ -20,9 +20,9 @@ import { PRIVACY_URL, TERMS_URL } from '../lib/config';
 import { deviceRegionCode } from '../lib/device';
 import { colors, fonts, spacing, themedStyles } from '../theme';
 import { BirthPicker } from '../ui/BirthPicker';
-import { Button, Chip, Field, Muted, Serif } from '../ui/primitives';
+import { Button, Chip, Field, Muted, PasswordField, Serif } from '../ui/primitives';
 import { RegionPicker } from '../ui/RegionPicker';
-import { Text } from '../ui/Text';
+import { Text, type TextInputRef } from '../ui/Text';
 import { FormError, ResendButton, useCooldown, VerifyEmailForm } from './AccountPanels';
 
 function Page({ children, testID }: { children: React.ReactNode; testID: string }) {
@@ -229,14 +229,17 @@ function ForgotPassword({
           value={code}
           onChangeText={setCode}
         />
-        <Field
+        <PasswordField
           testID="field-new-password"
           label={t().account.resetNewPassword}
-          secureTextEntry
-          autoCapitalize="none"
-          autoCorrect={false}
+          autoComplete="new-password"
+          textContentType="newPassword"
           value={password}
           onChangeText={setPassword}
+          returnKeyType="done"
+          onSubmitEditing={() => {
+            if (code.trim().length === 6 && password.length >= 8 && !busy) void reset();
+          }}
         />
         <FormError message={error} />
       </View>
@@ -300,6 +303,9 @@ export function AuthFlow() {
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [canReset, setCanReset] = useState(false);
+  const nameRef = useRef<TextInputRef>(null);
+  const emailRef = useRef<TextInputRef>(null);
+  const passwordRef = useRef<TextInputRef>(null);
 
   const go = (next: Mode) => {
     setError(null);
@@ -423,6 +429,7 @@ export function AuthFlow() {
         {titles[mode]}
       </Text>
       <View style={{ gap: 12 }}>
+        {/* 键盘上的“下一项”把焦点带到下一格，最后一格的“完成”直接提交，不用收起键盘再去找按钮。 */}
         {mode === 'join' ? (
           <Field
             testID="field-code"
@@ -433,36 +440,55 @@ export function AuthFlow() {
             placeholder={t().auth.invitePlaceholder}
             value={code}
             onChangeText={setCode}
+            returnKeyType="next"
+            submitBehavior="submit"
+            onSubmitEditing={() => nameRef.current?.focus()}
           />
         ) : null}
         {mode !== 'login' ? (
           <Field
+            inputRef={nameRef}
             testID="field-name"
             label={t().auth.yourName}
             placeholder={mode === 'join' ? t().auth.optional : t().auth.optional}
             value={name}
             onChangeText={setName}
             maxLength={40}
+            autoComplete="name"
+            textContentType="name"
+            returnKeyType="next"
+            submitBehavior="submit"
+            onSubmitEditing={() => emailRef.current?.focus()}
           />
         ) : null}
         <Field
+          inputRef={emailRef}
           testID="field-email"
           label={t().auth.email}
           autoCapitalize="none"
           autoCorrect={false}
           keyboardType="email-address"
           autoComplete="email"
+          textContentType="emailAddress"
           value={email}
           onChangeText={setEmail}
+          returnKeyType="next"
+          submitBehavior="submit"
+          onSubmitEditing={() => passwordRef.current?.focus()}
         />
-        <Field
+        <PasswordField
+          inputRef={passwordRef}
           testID="field-password"
           label={mode === 'login' ? t().auth.password : t().auth.passwordRule}
-          secureTextEntry
-          autoCapitalize="none"
-          autoCorrect={false}
+          // 让密码管理器知道这是新密码还是已有的：登录时能填，注册时能建议并保存。
+          autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
+          textContentType={mode === 'login' ? 'password' : 'newPassword'}
           value={password}
           onChangeText={setPassword}
+          returnKeyType="done"
+          onSubmitEditing={() => {
+            if (complete && !busy) void submit();
+          }}
         />
         <ServerField value={server} onChange={setServer} />
         {notice ? (

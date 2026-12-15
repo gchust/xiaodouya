@@ -1,4 +1,4 @@
-import type { ComponentProps } from 'react';
+import type { ComponentProps, ComponentRef } from 'react';
 import { Text as RNText, TextInput as RNTextInput, StyleSheet } from 'react-native';
 import { LARGE_TEXT_MAX_SCALE, maxFontScaleFor } from '../lib/fontScale';
 
@@ -22,3 +22,6 @@ export function TextInput(props: ComponentProps<typeof RNTextInput>) {
   const fontSize = StyleSheet.flatten(props.style)?.fontSize;
   return <RNTextInput maxFontSizeMultiplier={maxFontScaleFor(fontSize)} {...props} />;
 }
+
+/** 输入框实例的类型，给 `useRef` 用（`focus()` 在它上面）。 */
+export type TextInputRef = ComponentRef<typeof RNTextInput>;

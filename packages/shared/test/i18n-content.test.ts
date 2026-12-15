@@ -316,7 +316,7 @@ describe('日期和数字', () => {
     };
     expect(summaryText(s, metricUnits)).toBe('喂奶 1 次 · 90ml　尿布 2　睡 1.5h');
     expect(withLocale('en', () => summaryText(s, metricUnits))).toBe(
-      '1 feed · 90ml   2 diapers   Slept 1.5h',
+      '1 feed · 90ml   2 diapers   Sleep 1.5h',
     );
   });
 

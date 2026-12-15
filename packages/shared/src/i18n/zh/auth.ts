@@ -21,6 +21,8 @@ export const auth = {
   optional: '可以不填',
   password: '密码',
   passwordRule: '密码（至少 8 位）',
+  showPassword: '显示',
+  hidePassword: '隐藏',
   signIn: '登录',
   join: '加入',
   next: '下一步',

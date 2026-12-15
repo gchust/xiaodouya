@@ -21,6 +21,8 @@ export const auth: Catalog['auth'] = {
   optional: 'Optional',
   password: 'Password',
   passwordRule: 'Password (at least 8 characters)',
+  showPassword: 'Show',
+  hidePassword: 'Hide',
   signIn: 'Sign in',
   join: 'Join',
   next: 'Next',

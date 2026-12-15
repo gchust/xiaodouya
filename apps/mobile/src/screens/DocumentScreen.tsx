@@ -304,7 +304,7 @@ export function DocumentScreen({ id, from }: { id: string; from?: 'family' }) {
                     </Text>
                   </Pressable>
                   <View style={s.fileMeta}>
-                    <Muted style={{ fontSize: 10 }}>{formatBytes(file.size)}</Muted>
+                    <Muted style={{ fontSize: 11 }}>{formatBytes(file.size)}</Muted>
                     <View style={s.fileActions}>
                       <DownloadButton
                         media={file}

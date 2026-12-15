@@ -47,9 +47,9 @@ export const domain: Catalog['domain'] = {
       `Weight ${weight} · Length ${length}${head ? ` · Head ${head}` : ''}`,
     vaccine: (name) => `Vaccine: ${name}`,
     summary: (feeds, volume, diapers, sleepHours) =>
-      `${plural(feeds, 'feed', 'feeds')} · ${volume}   ${plural(diapers, 'diaper', 'diapers')}   Slept ${sleepHours}h`,
+      `${plural(feeds, 'feed', 'feeds')} · ${volume}   ${plural(diapers, 'diaper', 'diapers')}   Sleep ${sleepHours}h`,
     summaryMixed: (feeds, feedParts, diapers, sleepHours) =>
-      `${plural(feeds, 'feed', 'feeds')} · ${feedParts.join(' · ')}   ${plural(diapers, 'diaper', 'diapers')}   Slept ${sleepHours}h`,
+      `${plural(feeds, 'feed', 'feeds')} · ${feedParts.join(' · ')}   ${plural(diapers, 'diaper', 'diapers')}   Sleep ${sleepHours}h`,
     bottlePart: (volume) => `Bottle ${volume}`,
     breastPart: (duration) => `Breast ${duration}`,
     breastDuration: (hours, minutes) =>

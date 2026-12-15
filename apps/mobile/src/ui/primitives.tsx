@@ -1,8 +1,10 @@
-import type { ReactNode } from 'react';
-import { useEffect } from 'react';
+import { t } from '@xiaodouya/shared';
+import type { ReactNode, Ref } from 'react';
+import { useEffect, useState } from 'react';
 import {
   ActivityIndicator,
   ImageBackground,
+  Platform,
   Pressable,
   type PressableProps,
   type StyleProp,
@@ -23,7 +25,7 @@ import Animated, {
 } from 'react-native-reanimated';
 import { useTheme } from '../lib/themePref';
 import { colors, fonts, motion, themedStyles } from '../theme';
-import { Text, TextInput } from './Text';
+import { Text, TextInput, type TextInputRef } from './Text';
 
 const AnimatedPressable = Animated.createAnimatedComponent(Pressable);
 
@@ -300,19 +302,70 @@ export function Field({
   label,
   mono,
   style,
+  inputRef,
+  trailing,
   ...rest
-}: TextInputProps & { label?: string; mono?: boolean }) {
+}: TextInputProps & {
+  label?: string;
+  mono?: boolean;
+  /** 键盘上点“下一项”时要把焦点放过来的输入框。 */
+  inputRef?: Ref<TextInputRef>;
+  /** 画在输入框里右边的东西（密码的“显示 / 隐藏”）。 */
+  trailing?: ReactNode;
+}) {
   return (
     <View style={{ gap: 5 }}>
       {label ? <Muted style={{ fontSize: 12 }}>{label}</Muted> : null}
-      <TextInput
-        placeholderTextColor={colors.muted}
-        selectionColor={colors.accent}
-        accessibilityLabel={label ?? rest.placeholder}
-        {...rest}
-        style={[styles.field, mono ? { fontFamily: fonts.monoRegular, fontSize: 13 } : null, style]}
-      />
+      <View>
+        <TextInput
+          ref={inputRef}
+          placeholderTextColor={colors.muted}
+          selectionColor={colors.accent}
+          accessibilityLabel={label ?? rest.placeholder}
+          {...rest}
+          style={[
+            styles.field,
+            mono ? { fontFamily: fonts.monoRegular, fontSize: 13 } : null,
+            trailing ? styles.fieldWithTrailing : null,
+            style,
+          ]}
+        />
+        {trailing ? <View style={styles.fieldTrailing}>{trailing}</View> : null}
+      </View>
     </View>
+  );
+}
+
+/**
+ * 密码框：右边有“显示 / 隐藏”。在手机上盲打 8 位以上的密码，打错了只能全部重来；
+ * 注册时也没有第二个框让人核对。默认仍然是隐藏的。
+ */
+export function PasswordField({ testID, ...rest }: Parameters<typeof Field>[0]) {
+  const [shown, setShown] = useState(false);
+  const label = shown ? t().auth.hidePassword : t().auth.showPassword;
+  return (
+    <Field
+      {...rest}
+      testID={testID}
+      secureTextEntry={!shown}
+      // 显示出来时 Android 的输入法会把密码当普通的字：给出联想词，还可能记进词库。
+      // `visible-password` 是系统给“看得见的密码”准备的键盘类型，没有联想。
+      keyboardType={shown && Platform.OS === 'android' ? 'visible-password' : rest.keyboardType}
+      autoCapitalize="none"
+      autoCorrect={false}
+      trailing={
+        <Pressable
+          testID={testID ? `${testID}-toggle` : undefined}
+          accessibilityRole="button"
+          accessibilityLabel={label}
+          hitSlop={{ top: 12, bottom: 12, left: 12, right: 4 }}
+          onPress={() => setShown((v) => !v)}
+          style={styles.fieldToggle}
+        >
+          <Text style={styles.fieldToggleText}>{label}</Text>
+        </Pressable>
+      }
+    />
   );
 }
 
@@ -463,6 +516,11 @@ export const styles = themedStyles(() => ({
     fontSize: 14,
     color: colors.ink,
   },
+  // 给右边的“显示 / 隐藏”留出位置，长密码不会压在它下面。
+  fieldWithTrailing: { paddingRight: 64 },
+  fieldTrailing: { position: 'absolute', right: 0, top: 0, bottom: 0, justifyContent: 'center' },
+  fieldToggle: { paddingHorizontal: 12, justifyContent: 'center', alignSelf: 'stretch' },
+  fieldToggleText: { fontSize: 12, color: colors.accentText },
   softInput: {
     backgroundColor: colors.paper,
     borderRadius: 12,
