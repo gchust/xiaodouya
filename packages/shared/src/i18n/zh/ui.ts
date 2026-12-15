@@ -1,6 +1,10 @@
 type Text = string | number;
 
 export const ui = {
+  discardTitle: '放弃没保存的内容？',
+  discardBody: '关掉以后，刚才写的、选的都不会留下。',
+  discard: '放弃',
+  keepEditing: '继续编辑',
   recordTooLarge: '内容超出了限制，没有保存',
   uploadFailed: '上传失败',
   storageKeepsFailing: '存储一直返回错误，请检查存储设置后重试',

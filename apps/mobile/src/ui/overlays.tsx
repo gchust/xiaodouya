@@ -33,6 +33,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { IS_E2E } from '../lib/config';
 import { keyboardLift, sheetMaxHeight } from '../lib/layout';
 import { colors, fonts, motion, spacing, themedStyles } from '../theme';
+import { Button } from './primitives';
 import { BadgeText } from './Text';
 
 /** CI 的模拟器取一次界面就要好几秒，E2E 构建放长一些，避免点撤销时已经消失、点到下面的内容。 */
@@ -46,7 +47,10 @@ interface SheetApi {
   replace(title: string, render: () => ReactNode): void;
   /** 只改标题，弹层内容不动。 */
   setTitle(title: string): void;
+  /** 直接关掉，不问。保存成功后、弹层自己的按钮用这个。 */
   close(): void;
+  /** 弹层里有没有还没保存的内容，见 `useUnsavedGuard`。 */
+  setUnsaved(unsaved: boolean): void;
 }
 
 const SheetContext = createContext<SheetApi | null>(null);
@@ -55,6 +59,21 @@ export function useSheet(): SheetApi {
   const api = useContext(SheetContext);
   if (!api) throw new Error('useSheet must be used inside SheetProvider');
   return api;
+}
+
+/**
+ * 弹层里有打了字、选了文件这类重做起来费事的内容时调用：点遮罩、下滑、返回键、右上角的取消
+ * 都先问一句要不要放弃，不会一碰就没了（一封信可以写两万字）。保存后调 `sheet.close()` 不问。
+ *
+ * 只给有文字输入的弹层用，`unsaved` 要等用户真的动过才是 true：喂奶、尿布这些一两下记好的弹层
+ * 不能多出一步确认。
+ */
+export function useUnsavedGuard(unsaved: boolean) {
+  const { setUnsaved } = useSheet();
+  useEffect(() => {
+    setUnsaved(unsaved);
+    return () => setUnsaved(false);
+  }, [unsaved, setUnsaved]);
 }
 
 /**
@@ -70,12 +89,20 @@ interface SheetState {
 function SheetLayer({
   sheet,
   visible,
+  confirming,
   onClose,
+  onDiscard,
+  onKeep,
   onHidden,
 }: {
   sheet: SheetState | null;
   visible: boolean;
+  /** 正在问“要不要放弃没保存的内容”。 */
+  confirming: boolean;
+  /** 用户想关掉（遮罩、下滑、返回键、取消）。有没保存的内容时不会真的关。 */
   onClose: () => void;
+  onDiscard: () => void;
+  onKeep: () => void;
   onHidden: () => void;
 }) {
   const insets = useSafeAreaInsets();
@@ -123,11 +150,18 @@ function SheetLayer({
   useEffect(() => {
     if (!visible) return;
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
-      onClose();
+      // 正在问的时候按返回是“不放弃”：连按两下返回不能把写的东西丢掉。
+      if (confirming) onKeep();
+      else onClose();
       return true;
     });
     return () => sub.remove();
-  }, [visible, onClose]);
+  }, [visible, confirming, onClose, onKeep]);
+
+  // 下滑想关、但被拦下来问了一句：弹层回到原位，不能停在拖到一半的地方。
+  useEffect(() => {
+    if (confirming) drag.value = withTiming(0, { duration: 180 });
+  }, [confirming, drag]);
 
   const pan = Gesture.Pan()
     .activeOffsetY(10)
@@ -213,9 +247,45 @@ function SheetLayer({
               <Fragment key={sheet.key}>{sheet.render()}</Fragment>
             </ScrollView>
           </Animated.View>
+          {confirming ? <DiscardConfirm onDiscard={onDiscard} onKeep={onKeep} /> : null}
         </>
       ) : null}
     </View>
+  );
+}
+
+/**
+ * “放弃没保存的内容？”盖在弹层上面，弹层本身不动：点“继续编辑”回去，写的东西都还在。
+ * 样子和删除确认一样（问句、一段说明、`danger` 按钮、最下面是描边的取消），见 SPEC“删除确认”。
+ */
+function DiscardConfirm({ onDiscard, onKeep }: { onDiscard: () => void; onKeep: () => void }) {
+  const insets = useSafeAreaInsets();
+  // 淡入用共享值，不用 reanimated 的 `entering`：见 PITFALLS，它在这里有时根本不把这一层挂出来。
+  const shown = useSharedValue(0);
+  useEffect(() => {
+    shown.value = withTiming(1, { duration: 160 });
+  }, [shown]);
+  const fade = useAnimatedStyle(() => ({ opacity: shown.value }));
+  return (
+    <Animated.View style={[StyleSheet.absoluteFill, fade]}>
+      <Pressable
+        style={[StyleSheet.absoluteFill, { backgroundColor: colors.scrim }]}
+        onPress={onKeep}
+        testID="discard-scrim"
+        accessibilityLabel={t().ui.keepEditing}
+      />
+      <View
+        accessibilityViewIsModal
+        style={[s.panel, s.discard, { paddingBottom: Math.max(insets.bottom, 12) + 14 }]}
+      >
+        <Text accessibilityRole="header" style={s.title} testID="discard-title">
+          {t().ui.discardTitle}
+        </Text>
+        <Text style={s.discardBody}>{t().ui.discardBody}</Text>
+        <Button testID="discard-confirm" tone="danger" label={t().ui.discard} onPress={onDiscard} />
+        <Button testID="discard-keep" tone="outline" label={t().ui.keepEditing} onPress={onKeep} />
+      </View>
+    </Animated.View>
   );
 }
 
@@ -374,9 +444,25 @@ export function SheetProvider({ children }: { children: ReactNode }) {
   const [visible, setVisible] = useState(false);
   const { dismissToast } = useFeedback();
 
+  const unsaved = useRef(false);
+  const [confirming, setConfirming] = useState(false);
+
   const close = useCallback(() => {
     Keyboard.dismiss();
+    setConfirming(false);
     setVisible(false);
+  }, []);
+  const requestClose = useCallback(() => {
+    if (!unsaved.current) {
+      close();
+      return;
+    }
+    Keyboard.dismiss();
+    setConfirming(true);
+  }, [close]);
+  const keep = useCallback(() => setConfirming(false), []);
+  const setUnsaved = useCallback((next: boolean) => {
+    unsaved.current = next;
   }, []);
   const visibleRef = useRef(visible);
   visibleRef.current = visible;
@@ -406,14 +492,23 @@ export function SheetProvider({ children }: { children: ReactNode }) {
         );
       },
       close,
+      setUnsaved,
     }),
-    [close, dismissToast],
+    [close, dismissToast, setUnsaved],
   );
 
   return (
     <SheetContext.Provider value={api}>
       {children}
-      <SheetLayer sheet={sheet} visible={visible} onClose={close} onHidden={onHidden} />
+      <SheetLayer
+        sheet={sheet}
+        visible={visible}
+        confirming={confirming}
+        onClose={requestClose}
+        onDiscard={close}
+        onKeep={keep}
+        onHidden={onHidden}
+      />
     </SheetContext.Provider>
   );
 }
@@ -446,6 +541,8 @@ const s = themedStyles(() => ({
   title: { flexShrink: 1, fontFamily: fonts.serifBold, fontSize: 20, color: colors.ink },
   cancel: { fontSize: 13, color: colors.muted, padding: 4 },
   sheetBody: { gap: 16 },
+  discard: { paddingTop: 26, gap: 12 },
+  discardBody: { fontSize: 13, lineHeight: 21, color: colors.muted, marginBottom: 4 },
   toast: {
     position: 'absolute',
     left: 16,

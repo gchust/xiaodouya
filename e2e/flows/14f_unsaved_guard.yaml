@@ -1,0 +1,109 @@
+# 没保存的内容不会一碰就没：写了字的信，点遮罩、按返回键、点取消都先问一句；
+# 选“继续编辑”字还在，选“放弃”才关掉。没动过的弹层和一两下记好的记录弹层不问。
+# 点遮罩用坐标：遮罩铺满全屏，按 id 点会点在它的正中，那里被弹层盖着。
+appId: com.gchust.xiaodouya
+---
+- launchApp
+- extendedWaitUntil:
+    visible: { id: tab-recall }
+    timeout: 30000
+- tapOn: { id: tab-recall }
+- extendedWaitUntil:
+    visible: { id: recall-screen }
+    timeout: 10000
+
+# ─── 什么都没写：点遮罩直接关 ────────────────────────
+- tapOn: { id: recall-fab }
+- extendedWaitUntil:
+    visible: { id: moment-save }
+    timeout: 10000
+- tapOn: { point: "50%,10%" }
+- extendedWaitUntil:
+    notVisible: { id: moment-save }
+    timeout: 10000
+- assertNotVisible: { id: discard-confirm }
+
+# ─── 写了字：遮罩、返回键、取消都先问 ────────────────
+- tapOn: { id: recall-fab }
+- tapOn: { id: kind-letter }
+- tapOn: { id: moment-text }
+- inputText: Dear Sprout ${RUN_ID}
+- hideKeyboard
+- tapOn:
+    point: "50%,10%"
+    retryTapIfNoChange: false
+- assertVisible: 放弃没保存的内容？
+- takeScreenshot: .artifacts/e2e-14f-discard-confirm
+- tapOn: { id: discard-keep }
+- assertNotVisible: { id: discard-confirm }
+- assertVisible: Dear Sprout ${RUN_ID}
+# 返回键：第一下问，再按一下是“继续编辑”，不是放弃。
+- back
+- assertVisible: { id: discard-confirm }
+- back
+- assertNotVisible: { id: discard-confirm }
+- assertVisible: Dear Sprout ${RUN_ID}
+# 右上角的取消，这次放弃。
+- tapOn: { id: sheet-cancel }
+- assertVisible: { id: discard-confirm }
+- tapOn: { id: discard-confirm }
+- extendedWaitUntil:
+    notVisible: { id: moment-save }
+    timeout: 10000
+# 放弃了就是没了：再打开是空的。
+- tapOn: { id: recall-fab }
+- tapOn: { id: kind-letter }
+- assertNotVisible: Dear Sprout ${RUN_ID}
+
+# ─── 写了字再保存：不问 ──────────────────────────────
+- tapOn: { id: moment-text }
+- inputText: Kept ${RUN_ID}
+- hideKeyboard
+- tapOn: { id: moment-save }
+- extendedWaitUntil:
+    notVisible: { id: moment-save }
+    timeout: 10000
+- assertNotVisible: { id: discard-confirm }
+- extendedWaitUntil:
+    visible: Kept ${RUN_ID}
+    timeout: 15000
+# 修改时没动过不问，改了字才问。
+- tapOn: 无题的更多操作
+- tapOn: { id: letter-edit }
+- extendedWaitUntil:
+    visible: { id: moment-save }
+    timeout: 10000
+- tapOn: { point: "50%,10%" }
+- extendedWaitUntil:
+    notVisible: { id: moment-save }
+    timeout: 10000
+- tapOn: 无题的更多操作
+- tapOn: { id: letter-edit }
+- tapOn: { id: moment-title }
+- inputText: T
+- hideKeyboard
+- tapOn:
+    point: "50%,10%"
+    retryTapIfNoChange: false
+- assertVisible: { id: discard-confirm }
+- tapOn: { id: discard-confirm }
+- extendedWaitUntil:
+    notVisible: { id: moment-save }
+    timeout: 10000
+# 测试用的信删掉。
+- tapOn: 无题的更多操作
+- tapOn: { id: letter-delete }
+- tapOn: { id: delete-sheet-confirm }
+- extendedWaitUntil:
+    notVisible: Kept ${RUN_ID}
+    timeout: 10000
+
+# ─── 记录弹层：一两下记好的不问 ──────────────────────
+- tapOn: { id: tab-today }
+- tapOn: { id: action-feed }
+- tapOn: { id: ml-inc }
+- tapOn: { point: "50%,10%" }
+- extendedWaitUntil:
+    notVisible: { id: feed-save }
+    timeout: 10000
+- assertNotVisible: { id: discard-confirm }

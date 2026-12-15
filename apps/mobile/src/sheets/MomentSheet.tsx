@@ -19,7 +19,7 @@ import { type PickedFile, pickFromLibrary, queueAllForUpload } from '../lib/medi
 import { mergePicked } from '../lib/mediaUtils';
 import { ExistingThumb, LocalThumb, useRecorder } from '../lib/mediaViews';
 import { colors, fonts, themedStyles } from '../theme';
-import { useFeedback, useSheet } from '../ui/overlays';
+import { useFeedback, useSheet, useUnsavedGuard } from '../ui/overlays';
 import { Button, Chip, Mono, Muted, SoftInput, Toggle } from '../ui/primitives';
 import { RecordTimeField, useRecordTime } from '../ui/TimeField';
 
@@ -71,6 +71,16 @@ export function MomentSheet({
   const [picking, setPicking] = useState(false);
   const recorder = useRecorder();
   const time = useRecordTime({ at: editing?.data.at, subject: 'memory' });
+
+  // 新建时写了字、选了文件、正在录音，修改时和原来不一样，都算没保存的内容。
+  // 找回的选择结果（`initialFiles`）也算：再选一次同样费事。
+  useUnsavedGuard(
+    title !== (editing?.data.title ?? initialTitle) ||
+      text !== (editing?.data.text ?? '') ||
+      files.length > 0 ||
+      kept.length !== (editMoment?.data.media.length ?? 0) ||
+      recorder.recording,
+  );
 
   const isLetter = kind === 'letter';
   const { setTitle: setSheetTitle } = sheet;
