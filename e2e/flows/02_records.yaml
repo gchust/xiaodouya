@@ -45,10 +45,29 @@ appId: com.gchust.xiaodouya
     times: 12
     commands:
       - tapOn: { id: temp-inc }
-- assertVisible: "38.0"
+- assertVisible: { id: temp-value, text: "38.0" }
 - assertVisible:
     text: .*请尽快就医.*
 - takeScreenshot: .artifacts/e2e-02-fever
+# 不用点二十下：快捷值一下就到，按住减号连续变，点数字直接输入。
+- tapOn: { id: temp-chip-39.0 }
+- assertVisible: { id: temp-value, text: "39.0" }
+- longPressOn: { id: temp-dec }
+- assertNotVisible: { id: temp-value, text: "39.0" }
+- assertNotVisible: { id: temp-value, text: "38.9" }
+- tapOn: { id: temp-edit }
+- inputText: "37.6"
+# 还在打字，提示已经跟着打的数变了。
+- assertVisible:
+    id: temp-hint
+    text: .*有点偏高.*
+- takeScreenshot: .artifacts/e2e-02-temp-typing
+- eraseText
+- inputText: "38"
+- pressKey: Enter
+- assertVisible: { id: temp-value, text: "38.0" }
+- assertVisible:
+    text: .*请尽快就医.*
 - tapOn: { id: temp-save }
 - assertVisible: 体温 38.0℃
 - scrollUntilVisible:

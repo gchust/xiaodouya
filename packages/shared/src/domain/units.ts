@@ -161,6 +161,63 @@ export function chipsFor(unit: VolumeUnit): readonly number[] {
   return CHIPS[unit];
 }
 
+const TEMPERATURE_CHIPS: Record<TemperatureUnit, readonly number[]> = {
+  c: [36.5, 37.5, 38, 38.5, 39],
+  f: [98.6, 99.5, 100.4, 101.5, 102.5],
+};
+
+/**
+ * 体温弹层的快捷值：从 36.8 点到 39 要二十多下，发烧时最常记的几个读数一下就到。
+ * 每种单位用它自己好认的数（37.5℃ 和 99.5°F、38℃ 和 100.4°F 是同一个温度），
+ * 只是输入的起点，偏高和发烧的判断仍然只看 `health/` 里的摄氏度阈值。
+ */
+export function temperatureChipsFor(unit: TemperatureUnit): readonly number[] {
+  return TEMPERATURE_CHIPS[unit];
+}
+
+/**
+ * 直接输入的数字：认小数点和逗号（不少地区的键盘打出来是 `38,5`），按这个单位的小数位取整。
+ * 不是数字返回 null，调用方保持原值。不对齐到步进器的网格：自己打 85ml、3.45kg 就是要这个数。
+ *
+ * 范围和步进器一样，落在记录校验之内。`typing` 是还在打字时：超出范围也返回 null，
+ * 不然刚打了一个 `3` 就成了 30℃，旁边的健康提示跟着乱跳。打完（收起键盘）时超出范围的收到上下限。
+ */
+export function parseDisplayInput(
+  dimension: Dimension,
+  text: string,
+  unit: string,
+  typing = false,
+): number | null {
+  const cleaned = text.trim().replace(',', '.');
+  if (!/^\d*\.?\d+$|^\d+\.$/.test(cleaned)) return null;
+  const { min, max, decimals } = scaleFor(dimension, unit);
+  const value = round(Number.parseFloat(cleaned), decimals);
+  if (!Number.isFinite(value)) return null;
+  if (typing && (value < min || value > max)) return null;
+  return Math.min(max, Math.max(min, value));
+}
+
+/** 上一次体温在这之内，新的一次从它开始；更早的不沿用。 */
+export const RECENT_TEMPERATURE_MS = 24 * 60 * 60 * 1000;
+export const DEFAULT_TEMPERATURE_C = 36.8;
+
+/**
+ * 体温弹层打开时的摄氏度：发烧时隔一会儿量一次，读数离上一次不远，从上一次开始少点很多下。
+ * 只沿用 24 小时内的：几个月前那次 39℃ 不能成为今天一打开就显示的数字，容易顺手记成发烧。
+ */
+export function defaultTemperature(
+  events: readonly { type: string; at: number; celsius?: number }[],
+  now: number,
+): number {
+  let last: { at: number; celsius: number } | null = null;
+  for (const e of events) {
+    if (e.type !== 'temp' || e.celsius === undefined) continue;
+    if (e.at > now || now - e.at > RECENT_TEMPERATURE_MS) continue;
+    if (!last || e.at > last.at) last = { at: e.at, celsius: e.celsius };
+  }
+  return last?.celsius ?? DEFAULT_TEMPERATURE_C;
+}
+
 export function formatVolume(ml: number, unit: VolumeUnit): string {
   return `${toDisplay('volume', ml, unit)}${unit}`;
 }

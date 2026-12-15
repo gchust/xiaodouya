@@ -70,6 +70,10 @@ appId: com.gchust.xiaodouya
 # ─── 体温：改了数值，提示要跟着变 ────────────────────
 - tapOn: { id: action-more }
 - tapOn: { id: more-temp }
+# 默认值是 24 小时内上一次量的体温（同组的流程 02 记过 38.0），这里直接输入 36.8。
+# 键盘开着时点保存，存下去的要是刚打的数。
+- tapOn: { id: temp-edit }
+- inputText: "36.8"
 - tapOn: { id: temp-save }
 - extendedWaitUntil:
     notVisible: { id: temp-save }

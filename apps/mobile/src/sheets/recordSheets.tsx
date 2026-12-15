@@ -5,6 +5,7 @@ import {
   checkRecordTime,
   chipsFor,
   createTapGuard,
+  defaultTemperature,
   describeEvent,
   doseTimeText,
   type EventData,
@@ -31,11 +32,13 @@ import {
   nextVaccine,
   optionalStartText,
   type PumpSide,
+  parseDisplayInput,
   planSchedule,
   scaleFor,
   stepDisplay,
   TAP_HOLD_MS,
   t,
+  temperatureChipsFor,
   toDisplay,
   toMetric,
   vaccineRecordName,
@@ -49,9 +52,10 @@ import { Pressable, useWindowDimensions, View } from 'react-native';
 import { useApp, useRecordsOf, useRegion, useUnits } from '../lib/app';
 import { doseTimestamp, editedDoseTimestamp } from '../lib/dates';
 import { gridItemWidth } from '../lib/layout';
-import { colors, spacing, themedStyles } from '../theme';
+import { colors, fonts, spacing, themedStyles } from '../theme';
 import { PastDatePicker } from '../ui/BirthPicker';
 import { useDeleteConfirm } from '../ui/DeleteConfirm';
+import { EditableNumber, useHoldRepeat } from '../ui/NumberEntry';
 import { useFeedback, useSheet } from '../ui/overlays';
 import { Button, Chip, Dot, Mono, Muted, PressScale, SoftInput, Toggle } from '../ui/primitives';
 import { SmallStepper } from '../ui/SmallStepper';
@@ -150,18 +154,28 @@ function EventNote({ value, onChange }: { value: string; onChange: (next: string
 function Stepper({
   value,
   unit,
+  label,
+  integer,
   onDec,
   onInc,
+  onSubmitText,
   color = colors.ink,
   testPrefix,
 }: {
   value: string;
   unit: string;
+  /** 读屏读数字时前面的名称：`奶量`、`体温`。 */
+  label: string;
+  integer?: boolean;
   onDec: () => void;
   onInc: () => void;
+  /** 点数字直接输入的结果，见 `EditableNumber`。 */
+  onSubmitText: (text: string, typing: boolean) => void;
   color?: string;
   testPrefix: string;
 }) {
+  const holdDec = useHoldRepeat(onDec);
+  const holdInc = useHoldRepeat(onInc);
   return (
     <View style={s.stepper}>
       <Pressable
@@ -169,14 +183,24 @@ function Stepper({
         accessibilityRole="button"
         accessibilityLabel={t().records.decrease}
         onPress={onDec}
+        {...holdDec}
         style={s.stepBtn}
       >
         <Text style={s.stepSign}>−</Text>
       </Pressable>
       <View style={s.stepValue}>
-        <Mono weight="medium" style={[s.bigNumber, { color }]} testID={`${testPrefix}-value`}>
-          {value}
-        </Mono>
+        <EditableNumber
+          testPrefix={testPrefix}
+          text={value}
+          label={`${label} ${value} ${unit}`}
+          integer={integer}
+          inputStyle={[s.bigNumber, s.bigInput, { color }]}
+          onSubmitText={onSubmitText}
+        >
+          <Mono weight="medium" style={[s.bigNumber, { color }]} testID={`${testPrefix}-value`}>
+            {value}
+          </Mono>
+        </EditableNumber>
         <Muted style={s.unit}>{unit}</Muted>
       </View>
       <Pressable
@@ -184,6 +208,7 @@ function Stepper({
         accessibilityRole="button"
         accessibilityLabel={t().records.increase}
         onPress={onInc}
+        {...holdInc}
         style={s.stepBtn}
       >
         <Text style={s.stepSign}>{t().records.plus}</Text>
@@ -297,6 +322,12 @@ function BottleFeed({
         testPrefix="ml"
         value={amount.toFixed(scale.decimals)}
         unit={scale.label}
+        label={t().records.amountLabel}
+        integer={scale.decimals === 0}
+        onSubmitText={(text, typing) => {
+          const typed = parseDisplayInput('volume', text, volume, typing);
+          if (typed !== null) setAmount(typed);
+        }}
         onDec={() => setAmount((v) => stepDisplay('volume', v, -1, volume))}
         onInc={() => setAmount((v) => stepDisplay('volume', v, 1, volume))}
       />
@@ -629,7 +660,18 @@ export function TempSheet({
   const { temperature: unit } = useUnits();
   const scale = scaleFor('temperature', unit);
   const original = initial?.celsius;
-  const [value, setValue] = useState(() => toDisplay('temperature', original ?? 36.8, unit));
+  const events = useRecordsOf('events');
+  const [value, setValue] = useState(() =>
+    toDisplay(
+      'temperature',
+      original ??
+        defaultTemperature(
+          events.map((e) => e.data),
+          Date.now(),
+        ),
+      unit,
+    ),
+  );
   const time = useRecordTime({ at: initial?.at, backfill });
   const celsius = toMetric('temperature', value, unit);
   // 按量体温那时的月龄判断：同样的 38℃，3 个月以下和以上的建议不一样。
@@ -647,10 +689,37 @@ export function TempSheet({
         testPrefix="temp"
         value={value.toFixed(scale.decimals)}
         unit={scale.label}
+        label={t().records.temperatureLabel}
         color={tone}
         onDec={() => setValue((v) => stepDisplay('temperature', v, -1, unit))}
         onInc={() => setValue((v) => stepDisplay('temperature', v, 1, unit))}
+        onSubmitText={(text, typing) => {
+          const typed = parseDisplayInput('temperature', text, unit, typing);
+          if (typed !== null) setValue(typed);
+        }}
       />
+      <View style={s.mlChips}>
+        {temperatureChipsFor(unit).map((v) => {
+          const on = value === v;
+          const text = v.toFixed(scale.decimals);
+          return (
+            <Pressable
+              key={v}
+              testID={`temp-chip-${text}`}
+              accessibilityRole="button"
+              accessibilityLabel={`${text} ${scale.name}`}
+              accessibilityState={{ selected: on }}
+              hitSlop={{ top: 6, bottom: 6, left: 4, right: 4 }}
+              onPress={() => setValue(v)}
+              style={[s.mlChip, { backgroundColor: on ? colors.ink : colors.paper }]}
+            >
+              <Mono weight="medium" style={{ fontSize: 13, color: on ? colors.paper : colors.ink }}>
+                {text}
+              </Mono>
+            </Pressable>
+          );
+        })}
+      </View>
       <Text testID="temp-hint" style={[s.hint, { color: tone }]}>
         {assessment.hint}
       </Text>
@@ -814,6 +883,12 @@ export function PumpSheet({ initial, id, backfill }: SheetMode<'pump'> = {}) {
         testPrefix="pump-ml"
         value={amount.toFixed(scale.decimals)}
         unit={scale.label}
+        label={t().records.amountLabel}
+        integer={scale.decimals === 0}
+        onSubmitText={(text, typing) => {
+          const typed = parseDisplayInput('volume', text, volume, typing);
+          if (typed !== null) setAmount(typed);
+        }}
         onDec={() => setAmount((v) => stepDisplay('volume', v, -1, volume))}
         onInc={() => setAmount((v) => stepDisplay('volume', v, 1, volume))}
       />
@@ -938,6 +1013,10 @@ export function GrowthSheet({ initial, id, backfill }: SheetMode<'growth'> = {})
         unit={scaleFor('weight', units.weight).label}
         onDec={() => setW((v) => stepDisplay('weight', v, -1, units.weight))}
         onInc={() => setW((v) => stepDisplay('weight', v, 1, units.weight))}
+        onSubmitText={(text, typing) => {
+          const typed = parseDisplayInput('weight', text, units.weight, typing);
+          if (typed !== null) setW(typed);
+        }}
       />
       <SmallStepper
         testPrefix="length"
@@ -946,6 +1025,10 @@ export function GrowthSheet({ initial, id, backfill }: SheetMode<'growth'> = {})
         unit={scaleFor('length', units.length).label}
         onDec={() => setH((v) => stepDisplay('length', v, -1, units.length))}
         onInc={() => setH((v) => stepDisplay('length', v, 1, units.length))}
+        onSubmitText={(text, typing) => {
+          const typed = parseDisplayInput('length', text, units.length, typing);
+          if (typed !== null) setH(typed);
+        }}
       />
       {head === null ? (
         <Pressable
@@ -972,6 +1055,12 @@ export function GrowthSheet({ initial, id, backfill }: SheetMode<'growth'> = {})
                 return toMetric('length', next, units.length) > 70 ? v : next;
               })
             }
+            onSubmitText={(text, typing) => {
+              const typed = parseDisplayInput('length', text, units.length, typing);
+              if (typed === null) return;
+              // 和加号一样停在记录允许的 70 cm。
+              setHead(Math.min(typed, toDisplay('length', 70, units.length)));
+            }}
           />
           <Pressable
             testID="head-remove"
@@ -1471,6 +1560,7 @@ const s = themedStyles(() => ({
   headRemoveText: { fontSize: 12, color: colors.muted },
   stepValue: { flexDirection: 'row', alignItems: 'baseline', gap: 4 },
   bigNumber: { fontSize: 52, lineHeight: 52 },
+  bigInput: { fontFamily: fonts.monoMedium, minWidth: 120 },
   unit: { fontSize: 16 },
   mlChips: { flexDirection: 'row', gap: 8 },
   mlChip: { flex: 1, alignItems: 'center', paddingVertical: 9, borderRadius: 10 },
