@@ -4,8 +4,10 @@ import {
   birthMeasuresFromInput,
   chipsFor,
   convertMeasureText,
+  DEFAULT_TEMPERATURE_C,
   type Dimension,
   defaultPrefs,
+  defaultTemperature,
   describeEvent,
   effectiveUnits,
   formatBirthMeasures,
@@ -14,15 +16,18 @@ import {
   formatTemperatureRange,
   formatVolume,
   formatWeight,
+  holdRepeatDelay,
   knowledgeForAge,
   metricToSave,
   metricUnits,
   type Prefs,
   Prefs as PrefsSchema,
+  parseDisplayInput,
   scaleFor,
   stepDisplay,
   summarize24h,
   summaryText,
+  temperatureChipsFor,
   toDisplay,
   toMetric,
   type Units,
@@ -362,5 +367,115 @@ describe('出生体重和身长的输入', () => {
         original,
       ),
     ).toEqual({ ok: true, weightKg: 3.45, lengthCm: 50.5 });
+  });
+});
+
+describe('直接输入数字', () => {
+  it('认小数点和逗号，按单位的小数位取整', () => {
+    expect(parseDisplayInput('temperature', '38.5', 'c')).toBe(38.5);
+    expect(parseDisplayInput('temperature', '38,5', 'c')).toBe(38.5);
+    expect(parseDisplayInput('temperature', ' 38.46 ', 'c')).toBe(38.5);
+    expect(parseDisplayInput('temperature', '38.', 'c')).toBe(38);
+    expect(parseDisplayInput('temperature', '101.3', 'f')).toBe(101.3);
+    expect(parseDisplayInput('volume', '85', 'ml')).toBe(85);
+    expect(parseDisplayInput('volume', '85.6', 'ml')).toBe(86);
+    expect(parseDisplayInput('weight', '4.37', 'kg')).toBe(4.4);
+  });
+
+  it('不对齐到步进器的网格，打什么就是什么', () => {
+    expect(parseDisplayInput('volume', '85', 'ml')).toBe(85);
+    expect(parseDisplayInput('temperature', '99.5', 'f')).toBe(99.5);
+    expect(parseDisplayInput('length', '51.2', 'cm')).toBe(51.2);
+  });
+
+  it('超出范围的收到上下限，存下来的值在记录校验之内', () => {
+    expect(parseDisplayInput('temperature', '385', 'c')).toBe(45);
+    expect(parseDisplayInput('temperature', '3', 'c')).toBe(30);
+    expect(parseDisplayInput('temperature', '999', 'f')).toBe(113);
+    expect(parseDisplayInput('volume', '0', 'ml')).toBe(10);
+    expect(parseDisplayInput('volume', '5000', 'ml')).toBe(1000);
+  });
+
+  it('还在打字时超出范围的不算数：打了一个 3 不是 30℃', () => {
+    expect(parseDisplayInput('temperature', '3', 'c', true)).toBeNull();
+    expect(parseDisplayInput('temperature', '39', 'c', true)).toBe(39);
+    expect(parseDisplayInput('temperature', '39.', 'c', true)).toBe(39);
+    expect(parseDisplayInput('temperature', '39.2', 'c', true)).toBe(39.2);
+    expect(parseDisplayInput('temperature', '392', 'c', true)).toBeNull();
+    expect(parseDisplayInput('volume', '8', 'ml', true)).toBeNull();
+    expect(parseDisplayInput('volume', '85', 'ml', true)).toBe(85);
+  });
+
+  it('不是数字就不改', () => {
+    for (const text of ['', ' ', '.', 'abc', '38.5.1', '-38', '3e2', '38℃']) {
+      expect(parseDisplayInput('temperature', text, 'c')).toBeNull();
+    }
+  });
+});
+
+describe('体温的快捷值和默认值', () => {
+  it('两种单位的快捷值一样多，都在步进器的范围里，从低到高', () => {
+    for (const unit of ['c', 'f'] as const) {
+      const chips = temperatureChipsFor(unit);
+      const { min, max } = scaleFor('temperature', unit);
+      expect(chips).toHaveLength(5);
+      expect([...chips].sort((a, b) => a - b)).toEqual([...chips]);
+      for (const v of chips) expect(v > min && v < max).toBe(true);
+    }
+  });
+
+  it('两种单位在阈值上的快捷值是同一个温度，健康判断不因单位不同', () => {
+    expect(toMetric('temperature', 99.5, 'f')).toBe(37.5);
+    expect(toMetric('temperature', 100.4, 'f')).toBe(38);
+    expect(temperatureChipsFor('c')).toContain(37.5);
+    expect(temperatureChipsFor('c')).toContain(38);
+    expect(temperatureChipsFor('f')).toContain(99.5);
+    expect(temperatureChipsFor('f')).toContain(100.4);
+    for (const unit of ['c', 'f'] as const) {
+      const levels = temperatureChipsFor(unit).map(
+        (v) => assessTemperature(toMetric('temperature', v, unit), 1, unit).level,
+      );
+      expect(levels).toEqual(
+        temperatureChipsFor(unit === 'c' ? 'f' : 'c').map(
+          (v) =>
+            assessTemperature(toMetric('temperature', v, unit === 'c' ? 'f' : 'c'), 1, unit).level,
+        ),
+      );
+    }
+  });
+
+  const now = new Date(2026, 11, 15, 3).getTime();
+  const HOUR = 60 * 60 * 1000;
+  const temp = (hoursAgo: number, celsius: number) => ({
+    type: 'temp',
+    at: now - hoursAgo * HOUR,
+    celsius,
+  });
+
+  it('没有量过就是 36.8', () => {
+    expect(defaultTemperature([], now)).toBe(DEFAULT_TEMPERATURE_C);
+    expect(defaultTemperature([{ type: 'feed', at: now - HOUR }], now)).toBe(36.8);
+  });
+
+  it('24 小时内量过就从最近一次开始', () => {
+    expect(defaultTemperature([temp(5, 38.2), temp(1, 38.6), temp(3, 39)], now)).toBe(38.6);
+    expect(defaultTemperature([temp(23.9, 37.9)], now)).toBe(37.9);
+  });
+
+  it('更早的发烧不沿用，补记到未来的也不算', () => {
+    expect(defaultTemperature([temp(24.1, 39.2)], now)).toBe(36.8);
+    expect(defaultTemperature([temp(24 * 90, 39.2)], now)).toBe(36.8);
+    expect(defaultTemperature([temp(-1, 39.2)], now)).toBe(36.8);
+  });
+});
+
+describe('按住加减号', () => {
+  it('开头慢，按住一秒多以后加快；从 36.8 到 39.0 两秒以内', () => {
+    expect(holdRepeatDelay(1)).toBeGreaterThan(holdRepeatDelay(20));
+    let ms = 0;
+    for (let count = 1; count < 22; count += 1) ms += holdRepeatDelay(count);
+    expect(ms).toBeLessThan(2000);
+    // 太快就停不准：最快也要隔 50 毫秒以上。
+    expect(holdRepeatDelay(1000)).toBeGreaterThanOrEqual(50);
   });
 });

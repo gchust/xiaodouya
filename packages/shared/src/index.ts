@@ -7,6 +7,7 @@ export * from './domain/deleteConfirm';
 export * from './domain/edit';
 export * from './domain/events';
 export * from './domain/feeding';
+export * from './domain/holdRepeat';
 export * from './domain/library';
 export * from './domain/mediaRefs';
 export * from './domain/milestones';

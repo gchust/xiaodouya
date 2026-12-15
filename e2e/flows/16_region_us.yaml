@@ -76,12 +76,18 @@ appId: com.gchust.xiaodouya
 - tapOn: { id: action-more }
 - tapOn: { id: more-temp }
 - assertVisible: °F
-- assertVisible: "98.2"
+- assertVisible: { id: temp-value, text: "98.2" }
 - repeat:
     times: 11
     commands:
       - tapOn: { id: temp-inc }
-- assertVisible: "100.4"
+- assertVisible: { id: temp-value, text: "100.4" }
+# 快捷值是华氏度自己的数，99.5°F 就是 37.5℃，提示和摄氏度下一样是偏高。
+- tapOn: { id: temp-chip-99.5 }
+- assertVisible:
+    id: temp-hint
+    text: .*有点偏高.*
+- tapOn: { id: temp-chip-100.4 }
 - assertVisible:
     id: temp-hint
     text: .*(100\.4°F|发烧).*
