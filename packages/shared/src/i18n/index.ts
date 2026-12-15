@@ -76,7 +76,11 @@ export function localized<T extends object>(source: T): Resolved<T> {
   return out;
 }
 
-/** 测试用：在指定语言下跑一段同步代码，结束后恢复。 */
+/**
+ * 在指定语言下跑一段**同步**代码，结束后恢复。测试用它，`shared` 里明确传语言的函数
+ * （比如 `describeEventIn`）也用它。中间不能有 `await`：语言是进程级的，让出去之后别的请求
+ * 会读到这个语言。服务端的代码不能直接调用（`scripts/check-i18n.mjs` 会拦）。
+ */
 export function withLocale<T>(locale: Locale, run: () => T): T {
   const previous = current;
   current = locale;

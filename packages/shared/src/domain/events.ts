@@ -1,4 +1,4 @@
-import { t } from '../i18n';
+import { type Locale, t, withLocale } from '../i18n';
 import type { EventData } from '../schemas';
 import { formatDuration } from './age';
 import { breastDurationMs, describeBreastFeed, isBreastFeed } from './breastfeeding';
@@ -61,6 +61,19 @@ export function describeEvent(event: EventData, now: number, units: Units = metr
     case 'vaccine':
       return text.vaccine(vaccineRecordName(event.vaccineId, event.name));
   }
+}
+
+/**
+ * 用指定的语言描述一条记录。服务端给不同语言的家人生成文字时用它，不能靠进程的当前语言。
+ * 里面整段是同步的，换语言期间不会让出去，别的请求读不到。
+ */
+export function describeEventIn(
+  locale: Locale,
+  event: EventData,
+  now: number,
+  units: Units = metricUnits,
+): string {
+  return withLocale(locale, () => describeEvent(event, now, units));
 }
 
 export interface DaySummary {

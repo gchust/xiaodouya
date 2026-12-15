@@ -5,6 +5,7 @@ import {
   DAYS_PER_MONTH,
   dayLabel,
   describeEvent,
+  describeEventIn,
   doseStatus,
   type EventData,
   formatDateHeader,
@@ -539,5 +540,21 @@ describe('地区内容', () => {
     const events: EventData[] = [{ type: 'feed', at: NOW - HOUR, ml: 90, byName: '妈妈' }];
     const { zh, en } = both(() => summarize24h(events, NOW));
     expect(en).toEqual(zh);
+  });
+});
+
+describe('指定语言描述记录（服务端给不同语言的家人用）', () => {
+  const feed: EventData = { type: 'feed', at: NOW, ml: 90, byName: '妈妈' };
+  it('和在那种语言下描述的结果一样', () => {
+    for (const locale of ['zh', 'en'] as const) {
+      expect(describeEventIn(locale, feed, NOW)).toBe(
+        withLocale(locale, () => describeEvent(feed, NOW)),
+      );
+    }
+    expect(describeEventIn('en', feed, NOW)).not.toBe(describeEventIn('zh', feed, NOW));
+  });
+  it('不改变当前语言', () => {
+    describeEventIn('en', feed, NOW);
+    expect(describeEvent(feed, NOW)).toBe(describeEventIn('zh', feed, NOW));
   });
 });
