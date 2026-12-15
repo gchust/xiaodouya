@@ -34,7 +34,7 @@ export const health: Catalog['health'] = {
     lead: (facts) => `${facts.join(', ')}. `,
     sleeping: (duration) =>
       `Your baby has been asleep for ${duration}. Babies are usually hungry when they wake, so you could get a feed ready.`,
-    forgotten: 'The sleep timer is still running. Did you forget to tap "Awake"?',
+    forgotten: 'The sleep timer is still running. Did you forget to tap "Woke up"?',
     noFullDay: (lead) =>
       `${lead}Once you've recorded a full day, we'll help you look for patterns.`,
     concernFeeds: (n) => plural(n, 'feed', 'feeds'),

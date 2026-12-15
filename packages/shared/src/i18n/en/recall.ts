@@ -36,8 +36,8 @@ export const recall: Catalog['recall'] = {
   tooManyDropped: (max, dropped) =>
     `A memory holds up to ${max} files. ${dropped} ${dropped === 1 ? 'was' : 'were'} left out. You can record another one.`,
   cantOpenGallery: "Can't open your photos",
-  noMic: 'No microphone permission',
-  micSettings: 'You can turn on microphone permission for Xiaodouya in system settings.',
+  micDenied: "Can't record without microphone permission.",
+  openSettings: 'Turn it on in settings',
   tooMany: (max) => `A memory holds up to ${max} files. You can record another one.`,
   letterSaved: 'Letter saved',
   filesFailed: (n, first) => `${n} ${n === 1 ? 'file was' : 'files were'} not added: ${first}`,

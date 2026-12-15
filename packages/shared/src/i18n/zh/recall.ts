@@ -36,8 +36,8 @@ export const recall = {
   tooManyDropped: (max: Text, dropped: Text) =>
     `一条回忆最多放 ${max} 个文件，这次有 ${dropped} 个没放进来，可以再记一条。`,
   cantOpenGallery: '打不开相册',
-  noMic: '没有麦克风权限',
-  micSettings: '可以在系统设置里给小豆芽打开麦克风权限。',
+  micDenied: '没有麦克风权限，录不了音。',
+  openSettings: '去系统设置打开',
   tooMany: (max: Text) => `一条回忆最多放 ${max} 个文件，可以再记一条。`,
   letterSaved: '信已保存',
   filesFailed: (n: Text, first: Text) => `有 ${n} 个文件没有添加：${first}`,

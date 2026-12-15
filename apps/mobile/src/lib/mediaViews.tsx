@@ -615,7 +615,7 @@ export function ExistingThumb({
       )}
       {media.kind === 'video' && media.durationMs ? (
         <View style={s.localDuration}>
-          <Mono weight="medium" style={{ fontSize: 9, color: colors.white }}>
+          <Mono weight="medium" style={{ fontSize: 11, color: colors.white }}>
             ▶ {formatMediaDuration(media.durationMs)}
           </Mono>
         </View>
@@ -659,7 +659,7 @@ export function LocalThumb({ file, onRemove }: { file: PickedFile; onRemove: () 
       )}
       {file.kind === 'video' && file.durationMs ? (
         <View style={s.localDuration}>
-          <Mono weight="medium" style={{ fontSize: 9, color: colors.white }}>
+          <Mono weight="medium" style={{ fontSize: 11, color: colors.white }}>
             ▶ {formatMediaDuration(file.durationMs)}
           </Mono>
         </View>
@@ -764,7 +764,7 @@ const s = themedStyles(() => ({
     borderRadius: 999,
     backgroundColor: colors.accentFill,
   },
-  coverTagText: { fontSize: 9, lineHeight: 14, color: colors.onAccent },
+  coverTagText: { fontSize: 11, lineHeight: 16, color: colors.onAccent },
   remove: {
     position: 'absolute',
     right: 3,

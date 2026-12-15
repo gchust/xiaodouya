@@ -12,7 +12,7 @@ import {
 } from '@xiaodouya/shared';
 import { useRouter } from 'expo-router';
 import { useEffect, useState } from 'react';
-import { Alert, Pressable, ScrollView, Text, View } from 'react-native';
+import { Linking, Pressable, ScrollView, Text, View } from 'react-native';
 import { useApp } from '../lib/app';
 import { IS_E2E } from '../lib/config';
 import { type PickedFile, pickFromLibrary, queueAllForUpload } from '../lib/media';
@@ -69,6 +69,7 @@ export function MomentSheet({
   const [files, setFiles] = useState<PickedFile[]>(initialFiles);
   const [saving, setSaving] = useState(false);
   const [picking, setPicking] = useState(false);
+  const [micDenied, setMicDenied] = useState(false);
   const recorder = useRecorder();
   const time = useRecordTime({ at: editing?.data.at, subject: 'memory' });
 
@@ -123,10 +124,9 @@ export function MomentSheet({
       if (file) setFiles((prev) => [...prev, file]);
       return;
     }
-    const started = await recorder.start();
-    if (!started) {
-      Alert.alert(t().recall.noMic, t().recall.micSettings);
-    }
+    // 没有权限时在按钮下面写一句、给一个去系统设置的入口，不用系统对话框：
+    // 它和弹层的样子不一样（SPEC“删除确认”），也没有地方放“去设置”。
+    setMicDenied(!(await recorder.start()));
   };
 
   const save = async () => {
@@ -254,7 +254,7 @@ export function MomentSheet({
                 {recorder.recording ? t().recall.recordingNow : t().ui.recording}
               </Text>
               {recorder.recording ? (
-                <Mono style={{ fontSize: 10, color: colors.onAccent, opacity: 0.8 }}>
+                <Mono style={{ fontSize: 11, color: colors.onAccent, opacity: 0.8 }}>
                   {t().recall.tapToStop(formatMediaDuration(recorder.elapsedMs))}
                 </Mono>
               ) : (
@@ -262,6 +262,20 @@ export function MomentSheet({
               )}
             </Pressable>
           </View>
+          {micDenied ? (
+            <View style={s.micDenied} testID="mic-denied">
+              <Text style={s.micDeniedText}>{t().recall.micDenied}</Text>
+              <Pressable
+                testID="mic-settings"
+                accessibilityRole="button"
+                accessibilityLabel={t().recall.openSettings}
+                hitSlop={12}
+                onPress={() => void Linking.openSettings().catch(() => {})}
+              >
+                <Text style={s.micSettings}>{t().recall.openSettings}</Text>
+              </Pressable>
+            </View>
+          ) : null}
           {kept.length + files.length > 0 ? (
             <ScrollView
               horizontal
@@ -341,7 +355,10 @@ const s = themedStyles(() => ({
   pickers: { flexDirection: 'row', gap: 8 },
   picker: {
     flex: 1,
-    height: 64,
+    // 最小高度：两行字在系统大字体下要能长高，定死 64 会把第二行裁掉（和 F-151 一样的做法）。
+    minHeight: 64,
+    paddingVertical: 10,
+    paddingHorizontal: 8,
     borderRadius: 14,
     borderWidth: 1.5,
     borderStyle: 'dashed',
@@ -351,7 +368,17 @@ const s = themedStyles(() => ({
     justifyContent: 'center',
     gap: 2,
   },
-  pickerLabel: { fontSize: 14, color: colors.ink },
-  pickerSub: { fontSize: 10, color: colors.muted },
+  pickerLabel: { fontSize: 14, color: colors.ink, textAlign: 'center' },
+  pickerSub: { fontSize: 11, color: colors.muted, textAlign: 'center' },
+  // 一行放得下就一行，放不下（英文、大字体）链接折到下一行。上下各收 6：这一组上下已经有 16 的间距。
+  micDenied: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    columnGap: 6,
+    marginVertical: -6,
+  },
+  micDeniedText: { flexShrink: 1, fontSize: 12, lineHeight: 19, color: colors.warnText },
+  micSettings: { fontSize: 12, lineHeight: 19, color: colors.accentText, paddingVertical: 6 },
   textArea: { fontFamily: fonts.serifMedium, lineHeight: 24, minHeight: 112 },
 }));

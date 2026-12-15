@@ -34,6 +34,8 @@ appId: com.gchust.xiaodouya
     id: today-title
     text: Day \d+ with .*
 - assertVisible: Past 24 hours
+# 英文的补记写成 Log earlier（原来的 Add past 读不通）。
+- assertVisible: "+ Log earlier"
 - takeScreenshot: .artifacts/e2e-18a-today-en
 - tapOn: { id: action-feed }
 - extendedWaitUntil:

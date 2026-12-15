@@ -66,7 +66,7 @@ function DocCover({
   const pdfName = cover?.media.kind === 'pdf' ? cover.media.name : undefined;
   return (
     <Stripes style={s.thumb}>
-      <Mono weight="medium" style={{ fontSize: 10, color: colors.muted }}>
+      <Mono weight="medium" style={{ fontSize: 11, color: colors.muted }}>
         {cover ? fileBadge(cover.media) : t().info.emptyDoc}
       </Mono>
       {pdfName ? (
@@ -103,6 +103,6 @@ const s = themedStyles(() => ({
     gap: 4,
     paddingHorizontal: 8,
   },
-  fileName: { fontSize: 10, color: colors.muted, maxWidth: '100%' },
+  fileName: { fontSize: 11, color: colors.muted, maxWidth: '100%' },
   name: { fontSize: 13, color: colors.ink },
 }));

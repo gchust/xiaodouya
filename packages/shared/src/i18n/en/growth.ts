@@ -2,8 +2,8 @@ import type { Catalog } from '../zh';
 
 export const growth: Catalog['growth'] = {
   title: 'Growth chart',
-  add: '+ Record height & weight',
-  addA11y: 'Record height and weight',
+  add: '+ Record weight & length',
+  addA11y: 'Record weight and length',
   measures: { weight: 'Weight', length: 'Length', head: 'Head' },
   tab: (measure, unit) => `${measure} (${unit})`,
   tabA11y: (measure) => `Show the ${measure.toLowerCase()} chart`,
@@ -20,7 +20,7 @@ export const growth: Catalog['growth'] = {
   empty: {
     weight: 'Record a weight and it will be charted here.',
     length: 'Record a length and it will be charted here.',
-    head: 'You can add head size when you record height and weight. It will be charted here.',
+    head: 'You can add head size when you record weight and length. It will be charted here.',
   },
   sexLabel: { female: 'girls', male: 'boys' },
   reference: (sex) =>

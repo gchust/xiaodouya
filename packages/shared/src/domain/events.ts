@@ -225,10 +225,19 @@ export function eventsByDay<E extends { data: EventData }>(entries: readonly E[]
   return groupByDay(entries, (entry) => entry.data.at);
 }
 
+/**
+ * 摘要里睡了几小时：`1.5`。一点没睡写 `0`，不写 `0.0`：看起来像是没算出来。
+ * 睡了但不到 3 分钟的四舍五入也是 0.0，同样写 `0`。
+ */
+export function sleepHoursText(sleepMs: number): string {
+  const hours = (Math.max(0, sleepMs) / 3_600_000).toFixed(1);
+  return hours === '0.0' ? '0' : hours;
+}
+
 /** 只有瓶喂时和以前一样（`喂奶 4 次 · 330ml`）；有亲喂时分开写，不写亲喂的 0ml。 */
 export function summaryText(s: DaySummary, units: Units = metricUnits): string {
   const text = t().domain.events;
-  const sleepHours = (s.sleepMs / 3_600_000).toFixed(1);
+  const sleepHours = sleepHoursText(s.sleepMs);
   if (s.breastFeeds === 0) {
     return text.summary(s.feeds, formatVolume(s.ml, units.volume), s.diapers, sleepHours);
   }
