@@ -34,8 +34,12 @@ appId: com.gchust.xiaodouya
     id: today-title
     text: Day \d+ with .*
 - assertVisible: Past 24 hours
-# 英文的补记写成 Log earlier（原来的 Add past 读不通）。
-- assertVisible: "+ Log earlier"
+# 英文的补记写成 Log earlier（原来的 Add past 读不通）。它在时间线下面，记录多时要往下找。
+- scrollUntilVisible:
+    element: "+ Log earlier"
+- scrollUntilVisible:
+    element: { id: action-feed }
+    direction: UP
 - takeScreenshot: .artifacts/e2e-18a-today-en
 - tapOn: { id: action-feed }
 - extendedWaitUntil:
