@@ -184,6 +184,7 @@ import {
   shareDisplay,
   shareInclude,
 } from './share';
+import { storableJson } from './storable';
 import {
   abortMultipart,
   activeStorage,
@@ -1775,9 +1776,9 @@ export function createApp({
             conflicted.push(change.id);
             continue;
           }
-          const data = change.deleted
-            ? change.data
-            : parseCollectionData(change.collection, change.data);
+          // 先换掉数据库存不了的字符：留着的话这一条入库失败，整批回滚，这台手机每次重发都一样。
+          const raw = storableJson(change.data);
+          const data = change.deleted ? raw : parseCollectionData(change.collection, raw);
           if (data === null || data === undefined) {
             rejected.push({ id: change.id, reason: 'invalid' });
             conflicted.push(change.id);

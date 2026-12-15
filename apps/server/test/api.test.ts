@@ -372,6 +372,43 @@ describe('同步', () => {
     expect(r.json.rejected).toEqual([{ id: badId, reason: 'invalid' }]);
     expect(r.json.records.map((x) => x.id)).toContain(good.id);
   });
+  it('数据库存不了的字符（NUL、落单的代理项）不会让整批同步失败', async () => {
+    const { admin } = await newFamily();
+    const good = feedChange();
+    const letter = (text: string) => ({
+      id: randomUUID(),
+      collection: 'letter',
+      data: { title: '给宝宝', text, at: 1 },
+      deleted: false,
+      updatedAt: 1,
+    });
+    const nul = letter('前\u0000后');
+    // 表情被从中间切开后剩下的半个。
+    const half = letter('笑\ud83d');
+    const r = await sync(admin.token, 0, [nul, half, good]);
+    expect(r.status).toBe(200);
+    expect(r.json.rejected).toEqual([]);
+    const saved = new Map(r.json.records.map((x) => [x.id, x.data as { text?: string }]));
+    expect(saved.has(good.id)).toBe(true);
+    expect(saved.get(nul.id)?.text).toBe('前后');
+    expect(saved.get(half.id)?.text).toBe('笑\ufffd');
+  });
+  it('删除标记里带着存不了的字符也照收', async () => {
+    const { admin } = await newFamily();
+    const id = randomUUID();
+    const r = await sync(admin.token, 0, [
+      {
+        id,
+        collection: 'letter',
+        data: { title: '给宝宝', text: '前\u0000后', at: 1 },
+        deleted: true,
+        updatedAt: 1,
+      },
+    ]);
+    expect(r.status).toBe(200);
+    expect(r.json.rejected).toEqual([]);
+    expect(r.json.records.find((x) => x.id === id)?.deleted).toBe(true);
+  });
   it('不能用相同 id 覆盖别的家庭的记录', async () => {
     const a = await newFamily();
     const b = await newFamily();
