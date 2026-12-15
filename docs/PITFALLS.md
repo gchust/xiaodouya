@@ -361,6 +361,7 @@
 - **本机同时跑几套 `pnpm test:server` 会互相拖到超时。** 单独跑一套约 8–10 分钟；2026-12-15 两个工作区同时跑（另一个会话还在用模拟器，负载 18 左右），10 分钟的时限内都没跑完。多个分支要验证时排队串行跑，后台命令的时限放宽到 30 分钟以上。
 - **`data.test.ts` 的“S3 返回错误（如链接过期）时重新申请链接重试”在负载高时会失败。** 它用真实计时等 30 毫秒再断言重试了两次，机器忙的时候 30 毫秒不够，报 `expected 1 to be 2`。2026-12-15 `pnpm check` 里失败过一次，同一份代码重跑通过，单独连跑 5 次都过。遇到先重跑；还没有改成不依赖真实时间。
 - **Maestro 按 id 点遮罩，点的是它的正中，那里多半被弹层盖着。** `tapOn: { id: sheet-scrim }` 在高的弹层（`记下这一刻`）上点到的是弹层自己，什么都不会发生，这一步还是 COMPLETED。点遮罩用坐标 `point: "50%,10%"`（流程 14f）。
+- **Maestro 和默认的 `uiautomator dump` 都看得到对读屏隐藏的节点。** `importantForAccessibility="no-hide-descendants"` 藏起来的页面，Maestro 照样 `assertVisible`、照样点得到（F-180 试过：喂奶弹层开着时断言后面的 `action-diaper` 不可见，失败）。要核对“读屏看不到”，用 `adb shell uiautomator dump --compressed /dev/tty`，它只列对读屏重要的节点。好处是给页面加这类属性不会弄坏已有的流程。
 - **合并几个互不相关的 PR 时，可以在“最新 main 合并进这些分支”的结果上本地跑一遍，再一起合并。** `git merge` 出来的树和 GitHub 依次合并的结果是同一棵（合并后用 `git rev-parse origin/main^{tree}` 核对过），不用每合并一个就让其余的 rebase、再等一轮 CI。前提是每个 PR 自己的 CI 已经全绿。
 
 ## 并行开发
