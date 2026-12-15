@@ -53,8 +53,11 @@ appId: com.gchust.xiaodouya
     element: { id: records-open }
 - tapOn: { id: records-open }
 - extendedWaitUntil:
-    visible: 喂奶 60ml
+    visible: { id: records-screen }
     timeout: 15000
+# 前天的记录排在同组别的流程留下的记录下面，要往下找。
+- scrollUntilVisible:
+    element: 喂奶 60ml
 - assertVisible: 上午3:04
 - assertNotVisible: "03:04"
 - takeScreenshot: .artifacts/e2e-18d-records
