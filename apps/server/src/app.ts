@@ -1524,8 +1524,9 @@ export function createApp({
     const m = requireAdmin(c);
     const body = await parseBody(c, UpdateMemberRequest);
     const target = c.req.param('userId');
-    if (body.role && body.role !== 'admin') await assertNotLastAdmin(m.familyId, target);
     await sql.begin(async (tx) => {
+      await lockFamilyAsAdmin(tx, m.familyId, c.get('user').id);
+      if (body.role && body.role !== 'admin') await assertNotLastAdmin(tx, m.familyId, target);
       await tx`
         UPDATE memberships SET
           role = COALESCE(${body.role ?? null}, role),
@@ -1540,10 +1541,10 @@ export function createApp({
   v1.delete('/family/members/:userId', async (c) => {
     const m = requireAdmin(c);
     const target = c.req.param('userId');
-    await assertNotLastAdmin(m.familyId, target);
     await sql.begin(async (tx) => {
+      await lockFamilyAsAdmin(tx, m.familyId, c.get('user').id);
+      await assertNotLastAdmin(tx, m.familyId, target);
       await revokeSharesBy(tx, m.familyId, target);
-      await tx`SELECT id FROM families WHERE id = ${m.familyId} FOR UPDATE`;
       await tx`DELETE FROM memberships WHERE family_id = ${m.familyId} AND user_id = ${target}::uuid`;
       // 离开家庭的人的证件（F-137）谁都看不到了，记录和文件留着（回来后接着用，删除账号时才删）。
       // 换新的 seq，家人的手机收到删除标记，把缓存的那份删掉。
@@ -1694,8 +1695,22 @@ export function createApp({
     return c.json({ ok: true });
   });
 
-  async function assertNotLastAdmin(familyId: string, userId: string) {
-    const admins = await sql<{ user_id: string }[]>`
+  /**
+   * 改成员之前先锁住家庭，再确认发请求的人这时还是管理员。两位管理员同时降级或移除对方时，
+   * 不锁的话都以为对方还是管理员，会留下没有管理员、甚至没有成员的家庭（文件再也清不掉）。
+   * 进路由时查过的角色不算数：排在后面的那个请求等到锁的时候，自己可能已经被降级或移除了。
+   */
+  async function lockFamilyAsAdmin(tx: Tx, familyId: string, userId: string) {
+    await tx`SELECT id FROM families WHERE id = ${familyId} FOR UPDATE`;
+    const [caller] = await tx<{ role: Role }[]>`
+      SELECT role FROM memberships WHERE family_id = ${familyId} AND user_id = ${userId}`;
+    if (caller?.role !== 'admin')
+      fail(403, 'forbidden', '只有管理员可以这样做', { reason: 'admin' });
+  }
+
+  /** 要在 `lockFamilyAsAdmin` 之后、同一个事务里调用。 */
+  async function assertNotLastAdmin(tx: Tx, familyId: string, userId: string) {
+    const admins = await tx<{ user_id: string }[]>`
       SELECT user_id FROM memberships WHERE family_id = ${familyId} AND role = 'admin'`;
     if (admins.length === 1 && admins[0]?.user_id === userId) {
       fail(409, 'last_admin', '家庭至少要有一位管理员');
