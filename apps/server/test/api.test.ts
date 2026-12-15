@@ -1240,6 +1240,31 @@ describe('推送', () => {
       { token: 'ExponentPushToken[mom]', title: '爸爸 刚刚记录了', body: '喂奶 90ml' },
     ]);
   });
+  it('推送用收到的人的语言，不是服务端的默认语言', async () => {
+    const { admin } = await familyWithToken({ locale: 'en' });
+    await sync(admin.token, 0, [feedChange({ ml: 90 })]);
+    await flush();
+    expect(pushes).toHaveLength(1);
+    expect(pushes[0]?.title).toBe('爸爸 just logged');
+    expect(pushes[0]?.body).not.toMatch(/[\u4e00-\u9fff]/);
+    expect(pushes[0]?.body).toContain('90');
+  });
+  it('没写标题的回忆，推送的默认文字也跟着语言', async () => {
+    const { admin } = await familyWithToken({ locale: 'en' });
+    await sync(admin.token, 0, [
+      {
+        id: randomUUID(),
+        collection: 'moment',
+        data: { title: '', text: '', at: Date.now(), milestone: false, media: [] },
+        deleted: false,
+        updatedAt: Date.now(),
+      },
+    ]);
+    await flush();
+    expect(pushes).toEqual([
+      { token: 'ExponentPushToken[mom]', title: '爸爸 just logged', body: 'Saved a new moment' },
+    ]);
+  });
   it('吸奶的推送写吸了多少、哪一侧', async () => {
     const { admin } = await familyWithToken();
     await sync(admin.token, 0, [

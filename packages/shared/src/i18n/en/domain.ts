@@ -25,6 +25,10 @@ export const domain: Catalog['domain'] = {
     dateHeader: (date) => `${shortDate(date)} · ${WEEKDAYS[date.getDay()]}`,
     shortDate,
   },
+  push: {
+    title: (name) => `${name} just logged`,
+    untitledMoment: 'Saved a new moment',
+  },
   events: {
     wee: 'Wet',
     poo: 'Dirty',

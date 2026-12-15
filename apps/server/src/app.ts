@@ -28,7 +28,7 @@ import {
   DeleteAccountRequest,
   type DocumentData,
   defaultPrefs,
-  describeEvent,
+  describeEventIn,
   EMAIL_CODE_COOLDOWN_SECONDS,
   type EventData,
   effectiveUnits,
@@ -68,6 +68,7 @@ import {
   MultipartStartRequest,
   type MultipartStartResponse,
   mediaCategory,
+  messagesFor,
   missingParts,
   multipartPartBytes,
   multipartPartCount,
@@ -2029,13 +2030,16 @@ export function createApp({
       if (!prefs.familyNotify) continue;
       if (prefs.quietNight && isQuietHour(now, prefs.timezone)) continue;
       const units = effectiveUnits(prefs.units, region);
+      // 没存过语言的是 v0.1.0，只有中文。
+      const locale = prefs.locale ?? 'zh';
+      const text = messagesFor(locale).domain.push;
       for (const record of recent) {
         if (!canReadCollection(target.role, record.collection)) continue;
         const body =
           record.collection === 'event'
-            ? describeEvent(record.data as EventData, now, units)
-            : (record.data as { title?: string }).title || '记下了新的一刻';
-        messages.push({ token: target.token, title: `${m.label} 刚刚记录了`, body });
+            ? describeEventIn(locale, record.data as EventData, now, units)
+            : (record.data as { title?: string }).title || text.untitledMoment;
+        messages.push({ token: target.token, title: text.title(m.label), body });
       }
     }
     if (messages.length > 0) await notifier.send(messages);

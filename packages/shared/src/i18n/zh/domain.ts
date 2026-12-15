@@ -24,6 +24,11 @@ export const domain = {
       `${date.getMonth() + 1}月${date.getDate()}日 · 星期${'日一二三四五六'[date.getDay()]}`,
     shortDate: (date: Date) => `${date.getMonth() + 1}月${date.getDate()}日`,
   },
+  /** 服务端发给家人的推送。 */
+  push: {
+    title: (name: string) => `${name} 刚刚记录了`,
+    untitledMoment: '记下了新的一刻',
+  },
   events: {
     wee: '尿尿',
     poo: '便便',
