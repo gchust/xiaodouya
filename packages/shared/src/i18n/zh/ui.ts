@@ -24,6 +24,8 @@ export const ui = {
   networkError: '连不上服务器，请检查网络或服务器地址',
   serverError: (status: Text) => `服务器返回错误（${status}）`,
   rejectedRecords: (count: Text) => `有 ${count} 条内容服务器没有接受，只保存在这台手机上`,
+  recordsWaitingForSpace: (count: Text) =>
+    `家庭的记录空间满了，${count} 条记录先存在这台手机上，腾出空间后会自动上传`,
   babyNotSynced: '宝宝档案还没有同步好，请稍后再试',
   bookEmpty: '还没有回忆和信，先记下一些吧',
   bookTitle: (name: Text) => `${name}的成长册`,

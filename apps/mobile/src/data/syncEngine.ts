@@ -22,8 +22,10 @@ export interface SyncEvents {
    */
   onRemote?(records: ServerRecord[]): void;
   onStatus?(status: SyncStatus): void;
-  /** 有记录被服务端拒绝（比如权限变了）。 */
+  /** 有记录被服务端拒绝（比如权限变了），不会再重试。 */
   onRejected?(count: number): void;
+  /** 家庭的记录空间满了，这些记录先留在手机上，之后自动再试。同一条记录只说一次。 */
+  onWaitingForSpace?(count: number): void;
   /** 一轮同步成功完成。 */
   onSynced?(): void;
 }
@@ -41,6 +43,13 @@ const LIVE_BACKOFF_MS = 5_000;
 const MAX_ROUNDS = 50;
 const MIN_RETRY_MS = 2_000;
 const MAX_RETRY_MS = 60_000;
+/**
+ * 家庭的记录空间满了被拒绝的记录，隔这么久才再发一次。
+ * 每轮都发的话，满了的家庭每次同步都白传一遍；不发的话腾出空间后也传不上去。
+ */
+const HELD_RETRY_MS = 10 * 60_000;
+/** 服务端 `rejected[].reason`：暂时收不下，之后要再试的。其余的重试也不会成功。 */
+const RETRY_LATER_REASON = 'family_data_full';
 
 /** 取开头不超过大小上限的一段。至少一条：单条太大也要发出去，让服务端决定，不能卡在队列里。 */
 export function batchWithinBytes<T extends { data: unknown }>(records: T[], maxBytes: number): T[] {
@@ -72,6 +81,8 @@ export class SyncEngine {
   private cursor = 0;
   private lastSentIds = new Set<string>();
   private lastRole: Role | null = null;
+  private heldAt = 0;
+  private toldWaiting = new Set<string>();
 
   constructor(
     private store: RecordStore,
@@ -96,6 +107,8 @@ export class SyncEngine {
     this.stopped = true;
     this.session += 1;
     this.hasSynced = false;
+    this.heldAt = 0;
+    this.toldWaiting.clear();
     this.live?.abort();
     this.live = null;
     if (this.retryTimer) this.scheduler.clearTimeout(this.retryTimer);
@@ -157,6 +170,7 @@ export class SyncEngine {
       if (arrived.length > 0 && session === this.session) this.events.onRemote?.(arrived);
     };
     try {
+      if (Date.now() - this.heldAt >= HELD_RETRY_MS) this.store.retryHeld();
       for (let round = 0; round < MAX_ROUNDS; round++) {
         const sent = batchWithinBytes(this.store.dirtyRecords(OUTBOX_BATCH), OUTBOX_MAX_BYTES);
         for (const record of sent) this.lastSentIds.add(record.id);
@@ -171,18 +185,25 @@ export class SyncEngine {
           })),
         });
         if (session !== this.session) return;
-        const rejected = new Set(response.rejected.map((r) => r.id));
+        const retryLater = new Set(
+          response.rejected.filter((r) => r.reason === RETRY_LATER_REASON).map((r) => r.id),
+        );
         const applied = await this.store.applySyncResult(
           sent,
           response.records,
-          rejected,
+          retryLater,
           response.cursor,
         );
+        if (retryLater.size > 0) this.heldAt = Date.now();
         this.cursor = response.cursor;
         const fromOthers = applied.filter((r) => !this.lastSentIds.has(r.id));
         if (!pullingHistory) arrived.push(...fromOthers);
         for (const record of sent) this.lastSentIds.delete(record.id);
-        if (response.rejected.length > 0) this.events.onRejected?.(response.rejected.length);
+        const refused = response.rejected.length - retryLater.size;
+        if (refused > 0) this.events.onRejected?.(refused);
+        const newlyWaiting = [...retryLater].filter((id) => !this.toldWaiting.has(id));
+        for (const id of newlyWaiting) this.toldWaiting.add(id);
+        if (newlyWaiting.length > 0) this.events.onWaitingForSpace?.(newlyWaiting.length);
         const resync = await this.applyRole(response.role);
         if (resync) pullingHistory = true;
         const moreToSend = this.store.dirtyRecords(1).length > 0;

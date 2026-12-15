@@ -207,6 +207,8 @@ export function AppProvider({ children, fallback }: { children: ReactNode; fallb
           if (summary) feedbackRef.current.banner(summary.initial, summary.message);
         },
         onRejected: (count: number) => feedbackRef.current.toast(t().ui.rejectedRecords(count)),
+        onWaitingForSpace: (count: number) =>
+          feedbackRef.current.toast(t().ui.recordsWaitingForSpace(count)),
         onSynced: () => {
           setHasSynced(true);
           void db.setMeta(SYNCED_KEY, '1');

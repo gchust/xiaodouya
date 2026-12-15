@@ -11,6 +11,7 @@ export const today: Catalog['today'] = {
   offlinePending: (count) => `Offline · ${count} waiting to sync, safely saved on this phone`,
   offline: 'Offline · records still save as usual',
   syncing: (count) => `Syncing ${count} ${count === 1 ? 'record' : 'records'}`,
+  waitingForSpace: (count) => `Record space is full · ${count} saved on this phone for now`,
   title: (name, day) => `Day ${day} with ${name}`,
   viewAvatar: "View baby's photo",
   addAvatar: "Add baby's photo",

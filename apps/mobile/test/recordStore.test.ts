@@ -89,6 +89,7 @@ class MemoryDb implements LocalDb {
 function fullSnapshot(
   records: Iterable<StoredRecord>,
   chosenBabyId: string | null = null,
+  held: ReadonlySet<string> = new Set(),
 ): Snapshot {
   const next = {
     events: [] as Snapshot['events'],
@@ -183,8 +184,12 @@ function fullSnapshot(
     babies: shownEntries,
     multiBaby,
     pendingCount,
+    waitingCount: held.size,
   };
 }
+
+/** 测试里读私有的状态：空间满了、先不重发的记录。 */
+const heldOf = (store: RecordStore) => (store as unknown as { held: Set<string> }).held;
 
 /** 测试里读私有的选择：这台手机选的宝宝。 */
 const chosenOf = (store: RecordStore) =>
@@ -583,7 +588,12 @@ describe('增量更新和全量重建结果一致', () => {
       let stale = false;
       const check = (step: string) => {
         if (stale) return;
-        expect(store.getSnapshot(), step).toEqual(fullSnapshot(recordsOf(store), chosenOf(store)));
+        expect(store.getSnapshot(), step).toEqual(
+          fullSnapshot(recordsOf(store), chosenOf(store), heldOf(store)),
+        );
+        // 先不重发的只能是还没传上去的记录，否则待同步的条数会算错。
+        const live = new Map([...recordsOf(store)].map((r) => [r.id, r]));
+        for (const id of heldOf(store)) expect(live.get(id)?.dirty, step).toBe(true);
       };
       const notified = () => {
         let count = 0;

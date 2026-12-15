@@ -26,6 +26,8 @@ export const ui: Catalog['ui'] = {
   serverError: (status) => `The server returned an error (${status})`,
   rejectedRecords: (count) =>
     `The server did not accept ${count} ${count === 1 ? 'item' : 'items'}. They are saved only on this phone.`,
+  recordsWaitingForSpace: (count) =>
+    `Your family's record space is full. ${count} ${count === 1 ? 'record is' : 'records are'} saved on this phone for now and will upload once there is room.`,
   babyNotSynced: "The baby profile hasn't synced yet. Please try again shortly.",
   bookEmpty: 'No memories or letters yet. Record a few first.',
   bookTitle: (name) => `${name}: growth book`,

@@ -578,14 +578,18 @@ function SleepAction({
 function SyncLine() {
   const syncStatus = useSyncStatus();
   const pendingCount = useRecordsOf('pendingCount');
+  const waitingCount = useRecordsOf('waitingCount');
   const line =
     syncStatus === 'offline'
       ? pendingCount > 0
         ? t().today.offlinePending(pendingCount)
         : t().today.offline
-      : pendingCount > 0
-        ? t().today.syncing(pendingCount)
-        : null;
+      : pendingCount > waitingCount
+        ? t().today.syncing(pendingCount - waitingCount)
+        : waitingCount > 0
+          ? // 没在传：说“正在同步”的话，这一行会一直挂着，像是卡住了。
+            t().today.waitingForSpace(waitingCount)
+          : null;
   if (!line) return null;
   return (
     <Muted testID="sync-status" style={{ color: colors.accentText, fontSize: 11 }}>
