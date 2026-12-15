@@ -185,3 +185,18 @@ export function activeSleep(
   }
   return found;
 }
+
+/**
+ * 撤销“醒了”：把这条睡眠改回还在睡。`current` 是这条记录现在的样子，`events` 是全部记录。
+ * 返回 null 表示不能撤销：这条已经不是结束了的睡眠（家人改过、删了），或者这期间又开始了一条新的睡眠，
+ * 再打开这一条就同时有两条“还在睡”。其余字段原样保留，旧版本不认识的字段不能在这里丢掉。
+ */
+export function undoWake(
+  current: EventData | undefined,
+  events: readonly EventData[],
+): SleepEvent | null {
+  if (!current || current.type !== 'sleep' || !current.endAt) return null;
+  if (activeSleep(events)) return null;
+  const { endAt: _endAt, ...open } = current;
+  return open;
+}

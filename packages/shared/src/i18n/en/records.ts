@@ -111,6 +111,8 @@ export const records: Catalog['records'] = {
   breastHowTo: 'Tap a side to start the timer, tap the other side to switch, then tap "Done".',
   breastStartHere: 'Start here',
   breastStartA11y: (side) => `Start timing on the ${String(side).toLowerCase()} side`,
+  breastDiscard: "Tapped by mistake, don't log this",
+  breastDiscarded: 'Breastfeed not logged',
   breastFeeding: 'Feeding',
   breastSwitchHere: 'Tap to switch',
   breastSideA11y: (side, time) => `${side} side, ${time} so far`,

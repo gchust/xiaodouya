@@ -52,6 +52,7 @@ import { Pressable, useWindowDimensions, View } from 'react-native';
 import { useApp, useRecordsOf, useRegion, useUnits } from '../lib/app';
 import { doseTimestamp, editedDoseTimestamp } from '../lib/dates';
 import { gridItemWidth } from '../lib/layout';
+import { useWakeUp } from '../lib/wake';
 import { colors, fonts, spacing, themedStyles } from '../theme';
 import { PastDatePicker } from '../ui/BirthPicker';
 import { useDeleteConfirm } from '../ui/DeleteConfirm';
@@ -229,6 +230,7 @@ export function FeedSheet({ initial, id, backfill }: SheetMode<'feed'>) {
   const [picked, setPicked] = useState<FeedMethod | null>(() =>
     initial ? (initial.method === 'breast' ? 'breast' : 'bottle') : null,
   );
+  const [started, setStarted] = useState<{ id: string; at: number } | null>(null);
   if (id && initial && isOpenBreastFeed(initial)) return <BreastTimer id={id} />;
   const data = events.map((e) => e.data);
   const now = Date.now();
@@ -244,7 +246,7 @@ export function FeedSheet({ initial, id, backfill }: SheetMode<'feed'>) {
     return <BottleFeed initial={initial} id={id} time={time} header={methodSwitch} />;
   }
   const body = openId ? (
-    <BreastTimer id={openId} />
+    <BreastTimer id={openId} startedAt={started?.id === openId ? started.at : undefined} />
   ) : id || time.choice.kind === 'exact' ? (
     <BreastForm
       initial={initial}
@@ -253,7 +255,7 @@ export function FeedSheet({ initial, id, backfill }: SheetMode<'feed'>) {
       onSave={(next) => void save(next, id, initial)}
     />
   ) : (
-    <BreastStart time={time} />
+    <BreastStart time={time} onStarted={(startedId, at) => setStarted({ id: startedId, at })} />
   );
   return (
     <>
@@ -1470,7 +1472,7 @@ export function EventActionsSheet({ id, event }: { id: string; event: EventData 
   const sheet = useSheet();
   const { toast } = useFeedback();
   const birthAt = useRecordsOf('baby')?.data.birthAt ?? 0;
-  const isOpenSleep = event.type === 'sleep' && !event.endAt;
+  const wakeUp = useWakeUp();
   const units = useUnits();
   const confirmDelete = useDeleteConfirm();
   const editor = eventEditor(id, event, birthAt);
@@ -1499,14 +1501,15 @@ export function EventActionsSheet({ id, event }: { id: string; event: EventData 
         label={t().records.edit}
         onPress={() => sheet.replace(editor.title, editor.render)}
       />
-      {isOpenSleep ? (
+      {event.type === 'sleep' && !event.endAt ? (
         <Button
           testID="event-wake"
           tone="outline"
           label={t().records.awakeNow}
           onPress={() => {
-            void app.write('event', { ...event, endAt: Date.now() }, id);
+            // 先关弹层再提示：打开着的弹层会被提示盖住按钮，关闭时也不会清掉提示。
             sheet.close();
+            void wakeUp(id, event);
           }}
         />
       ) : null}

@@ -30,6 +30,18 @@ export function isOpenBreastFeed(event: EventData): event is FeedEvent {
   return event.type === 'feed' && event.method === 'breast' && event.endAt === undefined;
 }
 
+/** 点了开始之后这么久以内，计时画面上可以“不记这次”。 */
+export const BREAST_DISCARD_WINDOW_MS = 60_000;
+
+/**
+ * 计时画面上要不要给“点错了，不记这次”。`tappedAt` 是在这个弹层里点下开始的时刻，不是记录的开始时间
+ * （选了“15 分钟前”开始的也可能点错）。只给刚点下去的一会儿：喂了很久的一次不能一下就丢掉，
+ * 那要去记录里删除并确认。
+ */
+export function canDiscardBreastStart(tappedAt: number | undefined, now: number): boolean {
+  return tappedAt !== undefined && now - tappedAt < BREAST_DISCARD_WINDOW_MS;
+}
+
 export const otherSide = (side: BreastSide): BreastSide => (side === 'left' ? 'right' : 'left');
 
 /** 计时是不是忘了关。 */
