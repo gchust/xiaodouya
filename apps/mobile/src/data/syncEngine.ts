@@ -24,7 +24,10 @@ export interface SyncEvents {
   onStatus?(status: SyncStatus): void;
   /** 有记录被服务端拒绝（比如权限变了），不会再重试。 */
   onRejected?(count: number): void;
-  /** 家庭的记录空间满了，这些记录先留在手机上，之后自动再试。同一条记录只说一次。 */
+  /**
+   * 家庭的记录空间满了，有记录先留在手机上，之后自动再试。`count` 是这时一共有几条在等。
+   * 一直满着的时候只说一次，等着的都传上去（或删掉）之后又满了才再说。
+   */
   onWaitingForSpace?(count: number): void;
   /** 一轮同步成功完成。 */
   onSynced?(): void;
@@ -82,7 +85,11 @@ export class SyncEngine {
   private lastSentIds = new Set<string>();
   private lastRole: Role | null = null;
   private heldAt = 0;
-  private toldWaiting = new Set<string>();
+  /**
+   * 已经说过空间满了。满着的时候每记一条都会被拒绝，每次都提示的话，提示条会顶掉
+   * “已记录 · 撤销”，刚记的那条就点不到撤销了；一共几条在等，“今天”页的同步状态一直写着。
+   */
+  private toldWaiting = false;
 
   constructor(
     private store: RecordStore,
@@ -108,7 +115,7 @@ export class SyncEngine {
     this.session += 1;
     this.hasSynced = false;
     this.heldAt = 0;
-    this.toldWaiting.clear();
+    this.toldWaiting = false;
     this.live?.abort();
     this.live = null;
     if (this.retryTimer) this.scheduler.clearTimeout(this.retryTimer);
@@ -201,15 +208,18 @@ export class SyncEngine {
         for (const record of sent) this.lastSentIds.delete(record.id);
         const refused = response.rejected.length - retryLater.size;
         if (refused > 0) this.events.onRejected?.(refused);
-        const newlyWaiting = [...retryLater].filter((id) => !this.toldWaiting.has(id));
-        for (const id of newlyWaiting) this.toldWaiting.add(id);
-        if (newlyWaiting.length > 0) this.events.onWaitingForSpace?.(newlyWaiting.length);
+        if (retryLater.size > 0 && !this.toldWaiting) {
+          this.toldWaiting = true;
+          this.events.onWaitingForSpace?.(this.store.getSnapshot().waitingCount);
+        }
         const resync = await this.applyRole(response.role);
         if (resync) pullingHistory = true;
         const moreToSend = this.store.dirtyRecords(1).length > 0;
         if (!response.hasMore && !moreToSend && !resync) break;
       }
       announce();
+      // 等着的都传上去或删掉了：以后再满算新的一次，要再说。
+      if (this.store.getSnapshot().waitingCount === 0) this.toldWaiting = false;
       this.hasSynced = true;
       this.retryMs = MIN_RETRY_MS;
       await this.db.setMeta(LAST_SYNC_KEY, String(Date.now()));

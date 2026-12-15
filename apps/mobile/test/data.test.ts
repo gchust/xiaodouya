@@ -1231,6 +1231,43 @@ describe('家庭的记录空间满了被拒绝的记录', () => {
     d.engine.stop();
   });
 
+  it('已经说过空间满了，之后每记一条不再提示：提示条会顶掉“已记录 · 撤销”', async () => {
+    const d = setup();
+    await d.engine.start();
+    const first = randomUUID();
+    const second = randomUUID();
+    d.server.fullIds.add(first);
+    d.server.fullIds.add(second);
+    await d.store.write('event', first, feed());
+    await d.engine.syncNow();
+    await d.store.write('event', second, feed(60, 2000));
+    await d.engine.syncNow();
+    expect(d.store.getSnapshot().waitingCount).toBe(2);
+    expect(d.waiting).toEqual([1]);
+    d.engine.stop();
+  });
+
+  it('等着的都传上去以后又满了，再提示一次', async () => {
+    const d = setup();
+    const clock = vi.spyOn(Date, 'now');
+    clock.mockReturnValue(1_000_000);
+    await d.engine.start();
+    const first = randomUUID();
+    d.server.fullIds.add(first);
+    await d.store.write('event', first, feed());
+    await d.engine.syncNow();
+    d.server.fullIds.clear();
+    clock.mockReturnValue(1_000_000 + 10 * 60_000);
+    await d.engine.syncNow();
+    expect(d.store.getSnapshot().waitingCount).toBe(0);
+    const second = randomUUID();
+    d.server.fullIds.add(second);
+    await d.store.write('event', second, feed(60, 2000));
+    await d.engine.syncNow();
+    expect(d.waiting).toEqual([1, 1]);
+    d.engine.stop();
+  });
+
   it('重新打开 App 后会再试', async () => {
     const d = setup();
     await d.engine.start();
