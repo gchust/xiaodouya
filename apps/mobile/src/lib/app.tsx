@@ -44,7 +44,7 @@ import { DEFAULT_API_URL } from './config';
 import { deviceTimezone } from './device';
 import { clearDownloads } from './downloads';
 import { clearFeedbackDraft } from './feedbackDraft';
-import { applyLocale, deviceLanguageTag } from './locale';
+import { applyClockStyle, applyLocale, deviceLanguageTag, deviceUses24hourClock } from './locale';
 import { clearHttpCache, clearLocalMedia } from './media';
 import { scheduleFeedReminders, unregisterPushToken } from './notifications';
 import { summarizeRemote } from './remoteSummary';
@@ -355,19 +355,24 @@ export function AppProvider({ children, fallback }: { children: ReactNode; fallb
 
   // 用户可能在 App 开着时改系统语言，回到前台时重新读一次。
   const [deviceTag, setDeviceTag] = useState(deviceLanguageTag);
+  // 12 / 24 小时制同样跟着手机，同样可能在 App 开着时改。
+  const [uses24hour, setUses24hour] = useState(deviceUses24hourClock);
   useEffect(() => {
     const sub = AppState.addEventListener('change', (state) => {
-      if (state === 'active') setDeviceTag(deviceLanguageTag());
+      if (state !== 'active') return;
+      setDeviceTag(deviceLanguageTag());
+      setUses24hour(deviceUses24hourClock());
     });
     return () => sub.remove();
   }, []);
   // 必须在渲染子组件之前定下来：下面所有组件渲染时都直接读当前语言。
   const locale = applyLocale(prefs.locale, deviceTag);
+  const clock = applyClockStyle(uses24hour);
   const theme = useTheme();
   // biome-ignore lint/correctness/useExhaustiveDependencies: 语言变了要刷新小工具上的文字。
   useEffect(() => {
     if (booted) scheduleWidgetRefresh();
-  }, [booted, locale]);
+  }, [booted, locale, clock]);
 
   // 夜间安静在服务端按这个时区判断。失败了也没关系，下次刷新发现不一样会再写一次。
   useEffect(() => {
@@ -534,7 +539,7 @@ export function AppProvider({ children, fallback }: { children: ReactNode; fallb
   return (
     <AppContext.Provider value={app}>
       <SyncStatusContext.Provider value={syncStatus}>
-        <Fragment key={`${locale}:${theme.key}`}>{children}</Fragment>
+        <Fragment key={`${locale}:${clock}:${theme.key}`}>{children}</Fragment>
       </SyncStatusContext.Provider>
     </AppContext.Provider>
   );

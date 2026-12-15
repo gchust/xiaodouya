@@ -37,7 +37,10 @@ vi.mock('../src/widgets/avatarCache', () => ({
 vi.mock('../src/lib/storedSession', () => ({
   readStoredSession: async () => ({ token: null, serverUrl: null, me: null }),
 }));
-vi.mock('../src/lib/locale', () => ({ applyLocale: () => 'zh' }));
+vi.mock('../src/lib/locale', () => ({
+  applyLocale: () => 'zh',
+  applyClockStyle: () => '24h',
+}));
 vi.mock('../src/lib/config', () => ({ DEFAULT_API_URL: '', IS_E2E: false }));
 
 class MemoryDb implements LocalDb {
