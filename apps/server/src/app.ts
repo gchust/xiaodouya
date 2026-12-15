@@ -1872,7 +1872,7 @@ export function createApp({
             payload = withCreatedAt(payload, settled.createdAt);
           }
           // 大小和引用都按真正入库的内容算，不是客户端发来的内容。
-          const payloadJson = JSON.stringify(payload);
+          let payloadJson = JSON.stringify(payload);
           const payloadBytes = Buffer.byteLength(payloadJson);
           if (payloadBytes > MAX_RECORD_BYTES) {
             rejected.push({ id: change.id, reason: 'too_large' });
@@ -1880,16 +1880,25 @@ export function createApp({
             continue;
           }
           const existingJson = existing ? JSON.stringify(existing.data) : '';
-          const growth = payloadBytes - Buffer.byteLength(existingJson);
+          let growth = payloadBytes - Buffer.byteLength(existingJson);
           // 只拦让数据变多的写入：满了之后删除和改小还要能用。正常家庭一辈子也到不了，见 docs/CAPACITY.md。
           if (
             growth > 0 &&
             config.familyRecordsBytes !== null &&
             recordBytes >= config.familyRecordsBytes
           ) {
-            rejected.push({ id: change.id, reason: 'family_data_full' });
-            conflicted.push(change.id);
-            continue;
+            if (!change.deleted) {
+              rejected.push({ id: change.id, reason: 'family_data_full' });
+              conflicted.push(change.id);
+              continue;
+            }
+            // 删除一定要收，但不能因此变多（否则带着内容的删除标记能绕过上限）。
+            // 这条记录服务端从没收到过（满了之后才记的，一直在那台手机上）：没有东西可删，别的手机也没有它，
+            // 当作处理完了。收到过的：删除标记带的内容比原来的大，就留着原来的内容。
+            if (!existing) continue;
+            payload = existing.data;
+            payloadJson = existingJson;
+            growth = 0;
           }
           recordBytes += growth;
           const [{ seq } = { seq: '0' }] = await tx<{ seq: string }[]>`

@@ -91,12 +91,16 @@ class FakeServer implements SyncTransport {
         rejected.push({ id: change.id, reason: 'invalid' });
         continue;
       }
-      // 和服务端一样：只拦新增和变大的，删除照收。
-      if (this.fullIds.has(change.id) && !change.deleted) {
-        rejected.push({ id: change.id, reason: 'family_data_full' });
-        continue;
-      }
       const existing = this.log.find((r) => r.id === change.id);
+      // 和服务端一样（`quota.test.ts`“到上限后删除一定收”）：满了只拦新增和变大的；
+      // 删除照收，删的是服务端从没收到过的记录时什么都不存。
+      if (this.fullIds.has(change.id)) {
+        if (!change.deleted) {
+          rejected.push({ id: change.id, reason: 'family_data_full' });
+          continue;
+        }
+        if (!existing) continue;
+      }
       if (existing && change.updatedAt <= existing.updatedAt) {
         conflicted.push(existing);
         continue;
@@ -1256,7 +1260,9 @@ describe('家庭的记录空间满了被拒绝的记录', () => {
     await d.store.remove(id);
     expect(d.store.getSnapshot().waitingCount).toBe(0);
     await d.engine.syncNow();
-    expect(d.server.log.find((r) => r.id === id)?.deleted).toBe(true);
+    // 服务端从没收到过它，没有东西可删：收下删除，什么都不存。
+    expect(d.server.requests.at(-1)?.changes).toMatchObject([{ id, deleted: true }]);
+    expect(d.server.log).toEqual([]);
     expect(d.store.getSnapshot().pendingCount).toBe(0);
     d.engine.stop();
   });

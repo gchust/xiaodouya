@@ -1018,6 +1018,44 @@ describe('防滥用：文件和记录大小', () => {
     expect(removed.json.rejected).toEqual([]);
   });
 
+  it('到上限后删除一定收：从没传上来的记录、内容比原来大的删除标记都不拒绝，也不让总量变多', async () => {
+    useConfig({ familyRecordsBytes: 2000 });
+    const { token, familyId } = await newFamily();
+    const keep = randomUUID();
+    await writeMoment(token, keep, []);
+    const big = (id: string, deleted = false) => ({
+      id,
+      collection: 'moment',
+      data: { ...momentData([]), text: 'x'.repeat(3000) },
+      deleted,
+      updatedAt: nextVersion(),
+    });
+    await sync(token, [big(randomUUID())]);
+    const bytes = async () =>
+      Number(
+        (
+          await sql<{ record_bytes: string }[]>`
+          SELECT record_bytes FROM families WHERE id = ${familyId}`
+        )[0]?.record_bytes,
+      );
+    const before = await bytes();
+    // 满了之后才记的那条：手机上删掉它，服务端从没见过。
+    const never = randomUUID();
+    const blocked = await sync(token, [big(never)]);
+    expect(blocked.json.rejected).toEqual([{ id: never, reason: 'family_data_full' }]);
+    const dropped = await sync(token, [big(never, true)]);
+    expect(dropped.json.rejected).toEqual([]);
+    expect(await sql`SELECT 1 FROM records WHERE id = ${never}`).toHaveLength(0);
+    // 已有的记录：在手机上改大了（被拒绝过）再删。
+    const grown = await sync(token, [big(keep, true)]);
+    expect(grown.json.rejected).toEqual([]);
+    const [row] = await sql<{ deleted: boolean; data: { text?: string } }[]>`
+      SELECT deleted, data FROM records WHERE id = ${keep}`;
+    expect(row?.deleted).toBe(true);
+    expect(row?.data.text ?? '').not.toContain('xxx');
+    expect(await bytes()).toBe(before);
+  });
+
   it('非管理员保存档案时地区被换回来，大小和引用都按真正入库的内容算', async () => {
     const { token, familyId } = await newFamily();
     const mom = await join(token, 'caregiver');
