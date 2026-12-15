@@ -15,6 +15,8 @@ appId: com.gchust.xiaodouya
 - assertVisible: 喂奶 130ml
 - assertVisible:
     text: .*已记录.*
+# 读屏读到的那句话带上按钮：只读“已记录”的话，读屏的人不知道旁边还有个撤销。
+- assertVisible: ".*已记录 · 喂奶 130ml.*。可以撤销"
 - takeScreenshot: .artifacts/e2e-02-after-feed
 # 撤销
 - tapOn: { id: action-diaper }

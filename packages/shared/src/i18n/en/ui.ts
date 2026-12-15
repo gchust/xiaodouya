@@ -2,6 +2,7 @@ import type { Catalog } from '../zh';
 import { plural } from './plural';
 
 export const ui: Catalog['ui'] = {
+  toastWithAction: (message, action) => `${message}. ${action} available`,
   discardTitle: 'Discard your changes?',
   discardBody: "If you close this, what you wrote or picked won't be kept.",
   discard: 'Discard',

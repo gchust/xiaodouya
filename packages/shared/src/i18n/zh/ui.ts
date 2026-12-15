@@ -1,6 +1,7 @@
 type Text = string | number;
 
 export const ui = {
+  toastWithAction: (message: Text, action: Text) => `${message}。可以${action}`,
   discardTitle: '放弃没保存的内容？',
   discardBody: '关掉以后，刚才写的、选的都不会留下。',
   discard: '放弃',
