@@ -309,6 +309,21 @@ describe('家庭和邀请', () => {
       expect(me.json.members.map((m) => m.role)).toEqual(['admin']);
     }
   });
+  it('路径里的 id 格式不对是 404，不是 500', async () => {
+    const { admin } = await newFamily();
+    const call = (method: string, path: string, body?: unknown) =>
+      api(method, path, { token: admin.token, body });
+    expect((await call('DELETE', '/v1/invites/not-a-uuid')).status).toBe(404);
+    expect((await call('DELETE', '/v1/family/members/not-a-uuid')).status).toBe(404);
+    expect((await call('PATCH', '/v1/family/members/not-a-uuid', { label: '妈妈' })).status).toBe(
+      404,
+    );
+    expect(
+      (await call('POST', '/v1/media/not-a-uuid/complete', { variant: 'original' })).status,
+    ).toBe(404);
+    // 格式对但不存在的照旧。
+    expect((await call('DELETE', `/v1/invites/${randomUUID()}`)).status).toBe(200);
+  });
   it('被移除的成员立刻失去访问权限', async () => {
     const { admin } = await newFamily();
     const member = await join(admin.token, 'caregiver', '妈妈');
