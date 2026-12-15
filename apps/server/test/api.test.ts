@@ -280,6 +280,35 @@ describe('家庭和邀请', () => {
       ).status,
     ).toBe(409);
   });
+  it('两位管理员同时把对方降级，家庭里还是至少有一位管理员', async () => {
+    for (let round = 0; round < 5; round++) {
+      const { admin } = await newFamily();
+      const other = await join(admin.token, 'admin', '妈妈');
+      const demote = (token: string, userId: string) =>
+        api('PATCH', `/v1/family/members/${userId}`, { token, body: { role: 'caregiver' } });
+      const results = await Promise.all([
+        demote(admin.token, other.user.id),
+        demote(other.token, admin.user.id),
+      ]);
+      expect(results.map((r) => r.status).sort()).not.toEqual([200, 200]);
+      const me = await api<MeResponse>('GET', '/v1/me', { token: admin.token });
+      expect(me.json.members.filter((m) => m.role === 'admin').length).toBeGreaterThanOrEqual(1);
+    }
+  });
+  it('两位管理员同时移除对方，不会留下没有人的家庭', async () => {
+    for (let round = 0; round < 5; round++) {
+      const { admin } = await newFamily();
+      const other = await join(admin.token, 'admin', '妈妈');
+      const results = await Promise.all([
+        api('DELETE', `/v1/family/members/${other.user.id}`, { token: admin.token }),
+        api('DELETE', `/v1/family/members/${admin.user.id}`, { token: other.token }),
+      ]);
+      expect(results.filter((r) => r.status === 200)).toHaveLength(1);
+      const survivor = results[0]?.status === 200 ? admin : other;
+      const me = await api<MeResponse>('GET', '/v1/me', { token: survivor.token });
+      expect(me.json.members.map((m) => m.role)).toEqual(['admin']);
+    }
+  });
   it('被移除的成员立刻失去访问权限', async () => {
     const { admin } = await newFamily();
     const member = await join(admin.token, 'caregiver', '妈妈');
