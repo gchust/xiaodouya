@@ -3,7 +3,12 @@ import type { Catalog } from '../zh';
 export const family: Catalog['family'] = {
   cantRead: "Can't read this right now. Check again when online.",
   pendingWarn: (records, and, files) =>
-    `You still have${records}${and}${files} that haven't reached the server, and they will be lost if you sign out. We suggest uploading first while online (videos need Wi-Fi).`,
+    // 不用 that haven't / they：只有 1 条时读成 “1 record that haven't … they will be lost”（模拟器上看到的）。
+    `You still have${records}${and}${files} not yet on the server. Signing out will lose anything that hasn't uploaded. We suggest uploading first while online (videos need Wi-Fi).`,
+  pendingSpaceFullWarn: (n) =>
+    `You still have ${n} ${n === 1 ? "record that hasn't" : "records that haven't"} reached the server because your family's record space is full. ${n === 1 ? 'It' : 'They'} will be lost if you sign out, and can only upload once there is room.`,
+  pendingSomeWaiting: (n) =>
+    ` ${n} of the records ${n === 1 ? 'is' : 'are'} waiting for record space and won't upload even when online.`,
   pendingRecords: (n) => ` ${n} ${n === 1 ? 'record' : 'records'}`,
   pendingAnd: ' and',
   pendingFiles: (n) => ` ${n} ${n === 1 ? 'file' : 'files'}`,
