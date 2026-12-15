@@ -32,6 +32,11 @@ appId: com.gchust.xiaodouya
 - extendedWaitUntil:
     visible: { id: info-screen }
     timeout: 10000
+# 等“已保存到相册”收起再往下：证件卡片滚出来时贴着屏幕底部，正好在这条提示下面，
+# 点击会落在提示上，页面不动（CI 上碰到过两次，run 49502360164 和 49527389751）。
+- extendedWaitUntil:
+    notVisible: 已保存到相册
+    timeout: 15000
 - scrollUntilVisible:
     element: { id: doc-card-护照 }
 - tapOn: { id: doc-card-护照 }

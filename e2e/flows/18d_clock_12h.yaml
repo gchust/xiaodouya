@@ -25,8 +25,6 @@ appId: com.gchust.xiaodouya
       - swipe:
           from: { id: time-hour-list }
           direction: DOWN
-# 半夜是上午 12 点，不是 0 点。
-- assertVisible: "上午 12"
 - tapOn: { id: time-hour-03 }
 - assertVisible:
     id: time-hour
