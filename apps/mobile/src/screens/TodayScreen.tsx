@@ -61,6 +61,7 @@ import { quickActionColumns } from '../lib/fontScale';
 import { pickFromLibrary } from '../lib/media';
 import { MediaImage } from '../lib/mediaViews';
 import { useTabScrollRef } from '../lib/tabScroll';
+import { useWakeUp } from '../lib/wake';
 import { BabySwitcherSheet } from '../sheets/babySheets';
 import {
   DiaperSheet,
@@ -118,6 +119,8 @@ export function TodayScreen() {
     openFeed: () => sheet.open(t().today.feed, () => <FeedSheet />),
   });
 
+  const wakeUp = useWakeUp();
+
   if (!baby) return <SyncingPlaceholder />;
   const birthAt = baby.data.birthAt;
   const data = events.map((e) => e.data);
@@ -166,9 +169,7 @@ export function TodayScreen() {
       // 不能把刚开始的睡眠结束掉。手机忙的时候第二下可能晚于 500 ms 才到，只靠时间挡不住。
       if (Boolean(open) !== shownAsleep) return;
       if (open && openEntry) {
-        const end = Date.now();
-        await app.write('event', { ...open, endAt: end }, openEntry.id);
-        toast(t().today.wokeUp(formatDuration(end - open.at)));
+        await wakeUp(openEntry.id, open);
       } else {
         const id = await app.write('event', { type: 'sleep', at: Date.now(), byName: app.label });
         toast(t().today.sleepStarted, { undo: () => void app.remove(id) });

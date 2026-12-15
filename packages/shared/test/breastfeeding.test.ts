@@ -4,6 +4,7 @@ import {
   breastFeedState,
   breastSeconds,
   buildWidgetView,
+  canDiscardBreastStart,
   describeEvent,
   type EventData,
   EventData as EventDataSchema,
@@ -484,5 +485,17 @@ describe('分享页', () => {
       at: NOW,
       ml: 90,
     });
+  });
+});
+
+describe('点错了开始亲喂', () => {
+  it('只在这个弹层里刚点下开始的一分钟内能“不记这次”', () => {
+    expect(canDiscardBreastStart(NOW, NOW)).toBe(true);
+    expect(canDiscardBreastStart(NOW, NOW + 59_000)).toBe(true);
+    expect(canDiscardBreastStart(NOW, NOW + 60_000)).toBe(false);
+  });
+
+  it('不是在这个弹层里开始的（重新打开、从今天页点进来）不给', () => {
+    expect(canDiscardBreastStart(undefined, NOW)).toBe(false);
   });
 });

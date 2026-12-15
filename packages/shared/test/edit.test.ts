@@ -15,6 +15,7 @@ import {
   summarize24h,
   timelineEntries,
   todayInsight,
+  undoWake,
 } from '../src';
 
 const HOUR = 3_600_000;
@@ -240,6 +241,28 @@ describe('补记和改时间之后的计算', () => {
     const open: EventData = { type: 'sleep', at: now - HOUR };
     expect(activeSleep([open])).not.toBeNull();
     expect(activeSleep([{ ...open, endAt: now - 60_000 }])).toBeNull();
+  });
+
+  it('撤销“醒了”回到还在睡，别的字段原样留着', () => {
+    const ended = {
+      type: 'sleep',
+      at: now - HOUR,
+      endAt: now,
+      note: '小睡',
+      future: 1,
+    } as EventData;
+    const open = undoWake(ended, [ended]);
+    expect(open).toEqual({ type: 'sleep', at: now - HOUR, note: '小睡', future: 1 });
+    expect(open && activeSleep([open])).not.toBeNull();
+  });
+
+  it('撤销“醒了”时这条已经删了、已经在睡、或者又开始了新的一条，就什么都不做', () => {
+    const ended: EventData = { type: 'sleep', at: now - HOUR, endAt: now };
+    const open: EventData = { type: 'sleep', at: now - HOUR };
+    expect(undoWake(undefined, [])).toBeNull();
+    expect(undoWake(open, [open])).toBeNull();
+    expect(undoWake({ type: 'feed', at: now, ml: 90 }, [])).toBeNull();
+    expect(undoWake(ended, [ended, { type: 'sleep', at: now }])).toBeNull();
   });
 });
 

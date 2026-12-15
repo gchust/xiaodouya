@@ -18,6 +18,57 @@ appId: com.gchust.xiaodouya
 # 还没亲喂过，不猜从哪侧开始。
 - assertNotVisible: { id: breast-next-side }
 - takeScreenshot: .artifacts/e2e-02b-breast-start
+# 点错了：刚开始的一分钟里计时画面上有“点错了，不记这次”，点了回到今天页，提示里能撤销，撤销就是接着计。
+# 提示几秒就收起，点了“不记这次”马上点撤销，中间不截图也不做别的断言。
+- tapOn: { id: breast-right }
+- extendedWaitUntil:
+    visible: { id: breast-discard }
+    timeout: 10000
+- takeScreenshot: .artifacts/e2e-02b-breast-discard
+- tapOn: { id: breast-discard }
+- tapOn: { id: toast-undo }
+- extendedWaitUntil:
+    visible:
+      id: breast-card-side
+      text: 右侧
+    timeout: 10000
+# 关掉再打开：这条不是在这个弹层里开始的，没有“不记这次”了，要去记录里删除并确认。
+- tapOn: { id: feed-card }
+- extendedWaitUntil:
+    visible: { id: breast-finish }
+    timeout: 10000
+- assertNotVisible: { id: breast-discard }
+- tapOn: { id: sheet-cancel }
+- extendedWaitUntil:
+    notVisible: { id: breast-finish }
+    timeout: 10000
+- tapOn:
+    text: "亲喂中 · .*"
+- tapOn: { id: event-delete }
+- tapOn: { id: delete-sheet-confirm }
+- extendedWaitUntil:
+    notVisible: { id: breast-card-label }
+    timeout: 10000
+# 再点错一次，这次不撤销：没有留下记录，下面从没亲喂过的状态接着走。
+- tapOn: { id: action-feed }
+- tapOn: { id: feed-method-breast }
+- tapOn: { id: breast-left }
+- extendedWaitUntil:
+    visible: { id: breast-discard }
+    timeout: 10000
+- tapOn: { id: breast-discard }
+- extendedWaitUntil:
+    notVisible: { id: breast-finish }
+    timeout: 10000
+- assertVisible: 没有记这次亲喂
+- assertNotVisible: { id: breast-card-label }
+- assertNotVisible:
+    text: "亲喂中 · .*"
+- takeScreenshot: .artifacts/e2e-02b-breast-discarded
+- tapOn: { id: action-feed }
+- tapOn: { id: feed-method-breast }
+- assertVisible: { id: breast-left }
+- assertNotVisible: { id: breast-next-side }
 - tapOn: { id: breast-left }
 - extendedWaitUntil:
     visible: { id: breast-finish }

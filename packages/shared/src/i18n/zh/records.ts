@@ -108,6 +108,8 @@ export const records = {
   breastHowTo: '点一侧开始计时，换边时点另一侧，喂完点“结束”。',
   breastStartHere: '从这侧开始',
   breastStartA11y: (side: Text) => `从${side}开始计时`,
+  breastDiscard: '点错了，不记这次',
+  breastDiscarded: '没有记这次亲喂',
   breastFeeding: '正在喂',
   breastSwitchHere: '点这里换边',
   breastSideA11y: (side: Text, time: Text) => `${side}，已喂 ${time}`,

@@ -1,6 +1,7 @@
 import {
   type BreastSide,
   breastSeconds,
+  canDiscardBreastStart,
   createTapGuard,
   describeEvent,
   type EventData,
@@ -150,7 +151,14 @@ function SideButton({
  * 还没开始：选开始时间（刚刚 / 15 分钟前…），点一侧就写下一条没有结束的记录。
  * 弹层不关，接着显示计时；关掉也没关系，今天页的喂奶卡会接着计。
  */
-export function BreastStart({ time }: { time: RecordTime }) {
+export function BreastStart({
+  time,
+  onStarted,
+}: {
+  time: RecordTime;
+  /** 刚写下的记录和点下去的时刻：计时画面在这之后的一会儿里可以“不记这次”。 */
+  onStarted: (id: string, tappedAt: number) => void;
+}) {
   const app = useApp();
   const { events } = useRecords();
   const guard = useRef(createTapGuard({ holdMs: TAP_HOLD_MS })).current;
@@ -164,7 +172,11 @@ export function BreastStart({ time }: { time: RecordTime }) {
       const open = app.store.getSnapshot().events.some((e) => isOpenBreastFeed(e.data));
       if (open) return;
       void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
-      await app.write('event', { ...startBreastFeed(side, time.resolve()), byName: app.label });
+      const id = await app.write('event', {
+        ...startBreastFeed(side, time.resolve()),
+        byName: app.label,
+      });
+      onStarted(id, Date.now());
     });
   return (
     <>
@@ -194,8 +206,11 @@ export function BreastStart({ time }: { time: RecordTime }) {
   );
 }
 
-/** 计时中：两侧各喂了多久，点另一侧换边，`结束` 保存。 */
-export function BreastTimer({ id }: { id: string }) {
+/**
+ * 计时中：两侧各喂了多久，点另一侧换边，`结束` 保存。
+ * `startedAt` 是在这个弹层里点下开始的时刻，刚开始的一会儿里多一个“点错了，不记这次”。
+ */
+export function BreastTimer({ id, startedAt }: { id: string; startedAt?: number }) {
   const app = useApp();
   const sheet = useSheet();
   const { toast } = useFeedback();
@@ -235,6 +250,15 @@ export function BreastTimer({ id }: { id: string }) {
       toast(`${t().records.logged} · ${describeEvent(done, Date.now(), units)}`, {
         undo: () => void app.write('event', current, id),
       });
+    });
+  const discard = () =>
+    guardTap(guard, 'breast', Date.now, async () => {
+      const current = latest();
+      sheet.close();
+      if (!current) return;
+      await app.remove(id);
+      // 撤销就是接着计：开始时间没变，这几秒也算在里面。
+      toast(t().records.breastDiscarded, { undo: () => void app.write('event', current, id) });
     });
   const seconds = breastSeconds(feed, Math.max(now, Date.now()));
   const forgotten = isForgottenBreastFeed(feed, Date.now());
@@ -281,6 +305,14 @@ export function BreastTimer({ id }: { id: string }) {
         label={t().records.breastFinish}
         onPress={() => void finish()}
       />
+      {canDiscardBreastStart(startedAt, Math.max(now, Date.now())) ? (
+        <Button
+          testID="breast-discard"
+          tone="ghost"
+          label={t().records.breastDiscard}
+          onPress={() => void discard()}
+        />
+      ) : null}
     </>
   );
 }

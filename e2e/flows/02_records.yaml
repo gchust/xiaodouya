@@ -35,6 +35,28 @@ appId: com.gchust.xiaodouya
 - assertVisible:
     text: .*睡觉中.*
 - takeScreenshot: .artifacts/e2e-02-sleeping
+# 点错了“醒了”：提示里能撤销，撤销后还在睡。
+- tapOn: { id: action-sleep }
+- assertVisible:
+    text: 醒了 · 这次睡了.*
+- takeScreenshot: .artifacts/e2e-02-woke-undo
+- tapOn: { id: toast-undo }
+- extendedWaitUntil:
+    visible:
+      text: .*睡觉中.*
+    timeout: 10000
+- assertVisible: 醒了
+# 从记录里点“现在醒了”也有同样的提示，撤销后同样还在睡。
+- tapOn:
+    text: .*睡觉中.*
+- tapOn: { id: event-wake }
+- assertVisible:
+    text: 醒了 · 这次睡了.*
+- tapOn: { id: toast-undo }
+- extendedWaitUntil:
+    visible:
+      text: .*睡觉中.*
+    timeout: 10000
 - tapOn: { id: action-sleep }
 - assertVisible: 睡眠
 - assertVisible:
