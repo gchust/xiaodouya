@@ -27,7 +27,8 @@ export const ui: Catalog['ui'] = {
   rejectedRecords: (count) =>
     `The server did not accept ${count} ${count === 1 ? 'item' : 'items'}. They are saved only on this phone.`,
   recordsWaitingForSpace: (count) =>
-    `Your family's record space is full. ${count} ${count === 1 ? 'record is' : 'records are'} saved on this phone for now and will upload once there is room.`,
+    // 提示条只有两行。原来那句 113 个字符，系统字体 1.3 倍时第二行被截成 “will upload…”（模拟器上看到的）。
+    `Record space is full. ${count} ${count === 1 ? 'record stays' : 'records stay'} on this phone and will upload once there's room.`,
   babyNotSynced: "The baby profile hasn't synced yet. Please try again shortly.",
   bookEmpty: 'No memories or letters yet. Record a few first.',
   bookTitle: (name) => `${name}: growth book`,
