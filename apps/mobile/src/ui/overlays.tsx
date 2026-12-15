@@ -1,4 +1,4 @@
-import { t } from '@xiaodouya/shared';
+import { TOAST_MS as TOAST_BASE_MS, t, toastDurationMs } from '@xiaodouya/shared';
 import { usePathname } from 'expo-router';
 import {
   createContext,
@@ -12,7 +12,10 @@ import {
   useState,
 } from 'react';
 import {
+  AccessibilityInfo,
+  AppState,
   BackHandler,
+  type HostInstance,
   Keyboard,
   Platform,
   Pressable,
@@ -21,6 +24,7 @@ import {
   Text,
   useWindowDimensions,
   View,
+  type ViewProps,
 } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Animated, {
@@ -37,7 +41,16 @@ import { Button } from './primitives';
 import { BadgeText } from './Text';
 
 /** CI 的模拟器取一次界面就要好几秒，E2E 构建放长一些，避免点撤销时已经消失、点到下面的内容。 */
-const TOAST_MS = IS_E2E ? 8_000 : 3600;
+const TOAST_MS = IS_E2E ? 8_000 : TOAST_BASE_MS;
+
+/**
+ * 读屏看不到的一层。Android 用 `importantForAccessibility`，iOS 用 `accessibilityElementsHidden`，
+ * 两个都要写：只写一个，另一个平台上 TalkBack / VoiceOver 还是能走到里面去。
+ */
+const hiddenFromScreenReader = (hidden: boolean): ViewProps => ({
+  importantForAccessibility: hidden ? 'no-hide-descendants' : 'auto',
+  accessibilityElementsHidden: hidden,
+});
 
 // ─── 底部弹层 ────────────────────────────────────────────
 
@@ -183,6 +196,18 @@ function SheetLayer({
     ],
   }));
 
+  // 弹层打开后把读屏的焦点放到标题上：不然焦点还留在被盖住的按钮上，读屏的人不知道出来了什么。
+  // 等滑上来再放，位置没定时放上去的焦点会被系统丢掉。
+  const titleRef = useRef<HostInstance>(null);
+  const sheetKey = sheet?.key;
+  useEffect(() => {
+    if (!visible || sheetKey === undefined) return;
+    const timer = setTimeout(() => {
+      if (titleRef.current) AccessibilityInfo.sendAccessibilityEvent(titleRef.current, 'focus');
+    }, motion.duration + 60);
+    return () => clearTimeout(timer);
+  }, [visible, sheetKey]);
+
   // 没有弹层时也挂着这一层：要在键盘打开之前就量到完整高度。
   return (
     <View
@@ -198,6 +223,7 @@ function SheetLayer({
         <>
           <Animated.View
             style={[StyleSheet.absoluteFill, { backgroundColor: colors.scrim }, scrimStyle]}
+            {...hiddenFromScreenReader(confirming)}
           >
             <Pressable
               style={StyleSheet.absoluteFill}
@@ -218,12 +244,15 @@ function SheetLayer({
             onLayout={(e) => {
               height.value = e.nativeEvent.layout.height;
             }}
+            // iOS：VoiceOver 只在弹层里走。Android 靠 SheetProvider 把后面的页面藏起来。
+            accessibilityViewIsModal={!confirming}
+            {...hiddenFromScreenReader(confirming)}
           >
             <GestureDetector gesture={pan}>
               <View style={s.handleArea}>
                 <View style={s.handle} />
                 <View style={s.header}>
-                  <Text accessibilityRole="header" style={s.title} numberOfLines={2}>
+                  <Text ref={titleRef} accessibilityRole="header" style={s.title} numberOfLines={2}>
                     {sheet.title}
                   </Text>
                   <Pressable
@@ -336,13 +365,31 @@ function ToastLayer({ toast, onUndo }: { toast: ToastState | null; onUndo: () =>
     transform: [{ translateY: (1 - visible.value) * 20 }],
   }));
   const shown = last.current;
+  const action = shown?.undo ? (shown.actionLabel ?? t().common.undo) : null;
+  // 读出来的话带上按钮：只读“已记录 · 喂奶 90ml”的话，读屏的人不知道旁边还有个撤销。
+  const spoken = shown
+    ? action
+      ? t().ui.toastWithAction(shown.message, action)
+      : shown.message
+    : '';
+  // iOS 没有 live region，出现时主动读一次。Android 由下面的 `accessibilityLiveRegion` 读。
+  useEffect(() => {
+    if (toast && Platform.OS === 'ios') AccessibilityInfo.announceForAccessibility(spoken);
+  }, [toast, spoken]);
   return (
     <Animated.View
       pointerEvents={toast ? 'auto' : 'none'}
       style={[s.toast, { bottom: Math.max(insets.bottom, 8) + (onRecall ? 134 : 70) }, style]}
       testID="toast"
+      // 收起后这一层还挂着（透明），里面留着上一条的字，不能让读屏走到。
+      {...hiddenFromScreenReader(!toast)}
     >
-      <Text style={s.toastText} numberOfLines={2}>
+      <Text
+        style={s.toastText}
+        numberOfLines={2}
+        accessibilityLiveRegion="polite"
+        accessibilityLabel={spoken}
+      >
         {shown?.message}
       </Text>
       {shown?.undo ? (
@@ -368,6 +415,9 @@ function BannerLayer({ banner }: { banner: { initial: string; message: string } 
   useEffect(() => {
     visible.value = withTiming(banner ? 1 : 0, { duration: 400, easing: motion.easing });
   }, [banner, visible]);
+  useEffect(() => {
+    if (banner && Platform.OS === 'ios') AccessibilityInfo.announceForAccessibility(banner.message);
+  }, [banner]);
   const style = useAnimatedStyle(() => ({
     opacity: visible.value,
     transform: [{ translateY: (1 - visible.value) * -120 }],
@@ -377,13 +427,14 @@ function BannerLayer({ banner }: { banner: { initial: string; message: string } 
       pointerEvents="none"
       style={[s.banner, { top: insets.top + 8 }, style]}
       testID={banner ? 'family-banner' : undefined}
+      {...hiddenFromScreenReader(!banner)}
     >
       <View style={s.bannerAvatar}>
         <BadgeText style={s.bannerInitial}>{last.current?.initial}</BadgeText>
       </View>
       <View style={{ flex: 1, gap: 1 }}>
         <Text style={s.bannerApp}>{t().common.appName}</Text>
-        <Text style={s.bannerText} numberOfLines={2}>
+        <Text style={s.bannerText} numberOfLines={2} accessibilityLiveRegion="polite">
           {last.current?.message}
         </Text>
       </View>
@@ -397,6 +448,35 @@ export function FeedbackProvider({ children }: { children: ReactNode }) {
   const [banner, setBanner] = useState<{ initial: string; message: string } | null>(null);
   const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const bannerTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // 开着读屏、或者系统里把“操作时间”调长了的人，带撤销的提示要留得久一些（规则在 shared 的 toastDurationMs）。
+  const assist = useRef<{ screenReader: boolean; recommendedMs?: number }>({ screenReader: false });
+  useEffect(() => {
+    const read = () => {
+      void AccessibilityInfo.isScreenReaderEnabled()
+        .then((on) => {
+          assist.current.screenReader = on;
+        })
+        .catch(() => {});
+      // 只有 Android 有这个设置，iOS 上原样返回传进去的值。
+      void AccessibilityInfo.getRecommendedTimeoutMillis(TOAST_MS)
+        .then((ms) => {
+          assist.current.recommendedMs = ms;
+        })
+        .catch(() => {});
+    };
+    read();
+    const reader = AccessibilityInfo.addEventListener('screenReaderChanged', (on) => {
+      assist.current.screenReader = on;
+    });
+    // “操作时间”改了没有事件，回到前台时重新读。
+    const app = AppState.addEventListener('change', (state) => {
+      if (state === 'active') read();
+    });
+    return () => {
+      reader.remove();
+      app.remove();
+    };
+  }, []);
 
   const feedback = useMemo<FeedbackApi>(
     () => ({
@@ -408,7 +488,15 @@ export function FeedbackProvider({ children }: { children: ReactNode }) {
           actionLabel: options?.actionLabel,
           actionTestID: options?.actionTestID,
         });
-        toastTimer.current = setTimeout(() => setToast(null), options?.durationMs ?? TOAST_MS);
+        toastTimer.current = setTimeout(
+          () => setToast(null),
+          toastDurationMs({
+            base: options?.durationMs ?? TOAST_MS,
+            hasAction: Boolean(options?.undo),
+            screenReader: assist.current.screenReader,
+            recommendedMs: assist.current.recommendedMs,
+          }),
+        );
       },
       dismissToast() {
         if (toastTimer.current) clearTimeout(toastTimer.current);
@@ -499,7 +587,11 @@ export function SheetProvider({ children }: { children: ReactNode }) {
 
   return (
     <SheetContext.Provider value={api}>
-      {children}
+      {/* 弹层开着时后面的页面对读屏不可见：不然 TalkBack 往下划会走到被遮住的今天页上去。
+          看 `visible` 不看 `sheet`：一开始收起就放开，不等收起的动画放完。 */}
+      <View style={s.behind} {...hiddenFromScreenReader(visible)}>
+        {children}
+      </View>
       <SheetLayer
         sheet={sheet}
         visible={visible}
@@ -541,6 +633,7 @@ const s = themedStyles(() => ({
   title: { flexShrink: 1, fontFamily: fonts.serifBold, fontSize: 20, color: colors.ink },
   cancel: { fontSize: 13, color: colors.muted, padding: 4 },
   sheetBody: { gap: 16 },
+  behind: { flex: 1 },
   discard: { paddingTop: 26, gap: 12 },
   discardBody: { fontSize: 13, lineHeight: 21, color: colors.muted, marginBottom: 4 },
   toast: {
