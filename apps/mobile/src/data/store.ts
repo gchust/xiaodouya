@@ -91,6 +91,8 @@ export interface Snapshot {
   letters: Entry<'letter'>[];
   documents: Entry<'document'>[];
   pendingCount: number;
+  /** `pendingCount` 里因为家庭的记录空间满了、服务端暂时收不下的条数。 */
+  waitingCount: number;
 }
 
 export type ListKey =
@@ -129,6 +131,7 @@ const emptySnapshot: Snapshot = {
   all: emptyLists,
   ...emptyLists,
   pendingCount: 0,
+  waitingCount: 0,
 };
 
 /** 当前宝宝存在这台手机上，不同步：每个家人看的可以不一样。 */
@@ -262,6 +265,11 @@ export class RecordStore {
   private changed = new Set<string>();
   private needsFullRebuild = true;
   private dirtyCount = 0;
+  /**
+   * 家庭的记录空间满了、服务端暂时收不下的记录。它们还是脏的（算待同步，退出登录时会提醒），
+   * 只是先不重发，等同步引擎过一阵再试。只记在内存里：重新打开 App 会再试一次。
+   */
+  private held = new Set<string>();
   /** 能显示的档案。 */
   private babyIds = new Set<string>();
   /** 全部档案，删除的、读不懂的也在：它们参与排序，也决定要不要按宝宝过滤。 */
@@ -345,6 +353,7 @@ export class RecordStore {
     if (!existing) this.seqOf.set(record.id, this.nextSeq++);
     if (record.collection === 'baby') this.babyRecordIds.add(record.id);
     this.dirtyCount += (record.dirty ? 1 : 0) - (existing?.dirty ? 1 : 0);
+    if (!record.dirty) this.held.delete(record.id);
     this.records.set(record.id, record);
     this.changed.add(record.id);
   }
@@ -353,6 +362,7 @@ export class RecordStore {
     const existing = this.records.get(id);
     if (!existing) return;
     if (existing.dirty) this.dirtyCount -= 1;
+    this.held.delete(id);
     this.records.delete(id);
     this.seqOf.delete(id);
     this.babyRecordIds.delete(id);
@@ -365,6 +375,7 @@ export class RecordStore {
     this.babyRecordIds.clear();
     this.changed.clear();
     this.dirtyCount = 0;
+    this.held.clear();
     this.needsFullRebuild = true;
     for (const record of records) this.put(record);
   }
@@ -482,6 +493,7 @@ export class RecordStore {
       picked.multiBaby === previous.multiBaby &&
       all === previous.all &&
       this.dirtyCount === previous.pendingCount &&
+      this.held.size === previous.waitingCount &&
       listKeys.every((key) => exposed[key] === (previous as unknown as AnyLists)[key]);
     this.lists = all;
     if (unchanged) return;
@@ -492,6 +504,7 @@ export class RecordStore {
       babies,
       multiBaby: picked.multiBaby,
       pendingCount: this.dirtyCount,
+      waitingCount: this.held.size,
     };
   }
 
@@ -613,6 +626,8 @@ export class RecordStore {
       updatedAt: this.nextVersion(id),
       dirty: true,
     };
+    // 改过的内容可能变小了，不用等，下一轮就发。
+    this.held.delete(id);
     this.put(record);
     this.rebuild();
     await this.db.put(record);
@@ -627,6 +642,8 @@ export class RecordStore {
       updatedAt: this.nextVersion(id),
       dirty: true,
     };
+    // 空间满了服务端也照收删除。
+    this.held.delete(id);
     this.put(record);
     this.rebuild();
     await this.db.put(record);
@@ -645,12 +662,20 @@ export class RecordStore {
 
   dirtyRecords(limit: number): StoredRecord[] {
     const dirty: StoredRecord[] = [];
-    if (this.dirtyCount === 0) return dirty;
+    if (this.dirtyCount === this.held.size) return dirty;
     for (const record of this.records.values()) {
-      if (record.dirty) dirty.push(record);
+      if (record.dirty && !this.held.has(record.id)) dirty.push(record);
       if (dirty.length >= limit) break;
     }
     return dirty;
+  }
+
+  /** 让先不重发的记录回到发件箱。返回有没有这样的记录。 */
+  retryHeld(): boolean {
+    if (this.held.size === 0) return false;
+    this.held.clear();
+    this.rebuild();
+    return true;
   }
 
   /**
@@ -665,15 +690,20 @@ export class RecordStore {
   async applySyncResult(
     sent: readonly StoredRecord[],
     incoming: readonly ServerRecord[],
-    rejectedIds: ReadonlySet<string>,
+    retryLaterIds: ReadonlySet<string>,
     cursor: number,
   ): Promise<ServerRecord[]> {
     const toPersist = new Map<string, StoredRecord>();
     for (const record of sent) {
       if (!this.isUnchanged(record)) continue;
-      // 被拒绝的记录也不再重试，否则发件箱会卡死。但数据要留着：服务端有更权威的版本时，
-      // 下面的 incoming 会覆盖它；没有的话，这是用户写的内容，不能悄悄删掉。
-      void rejectedIds;
+      // 家庭的记录空间满了只是暂时收不下：腾出空间后还要传上去，所以留在发件箱里，先不重发。
+      // 标成干净的话它只存在这台手机上，退出登录或重装就没了，而且没有任何提醒。
+      if (retryLaterIds.has(record.id)) {
+        this.held.add(record.id);
+        continue;
+      }
+      // 其他原因被拒绝的（无权限、内容不合规）重试也不会成功，不再重试，否则发件箱会卡死。
+      // 但数据要留着：服务端有更权威的版本时，下面的 incoming 会覆盖它；没有的话，这是用户写的内容，不能悄悄删掉。
       const cleaned = { ...record, dirty: false };
       toPersist.set(record.id, cleaned);
       this.put(cleaned);

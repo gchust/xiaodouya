@@ -12,7 +12,7 @@ import {
   type SyncResponse,
   type UploadUrlRequest,
 } from '@xiaodouya/shared';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { type LocalDb, RecordStore, type StoredRecord } from '../src/data/store';
 import { SyncEngine, type SyncTransport } from '../src/data/syncEngine';
 import {
@@ -75,6 +75,8 @@ class FakeServer implements SyncTransport {
   offline = false;
   requests: SyncRequest[] = [];
   rejectIds = new Set<string>();
+  /** 家庭的记录空间满了：这些 id 收不下。 */
+  fullIds = new Set<string>();
   pageSize = 500;
   role: 'admin' | 'caregiver' | 'viewer' = 'admin';
   hideEvents = false;
@@ -90,6 +92,15 @@ class FakeServer implements SyncTransport {
         continue;
       }
       const existing = this.log.find((r) => r.id === change.id);
+      // 和服务端一样（`quota.test.ts`“到上限后删除一定收”）：满了只拦新增和变大的；
+      // 删除照收，删的是服务端从没收到过的记录时什么都不存。
+      if (this.fullIds.has(change.id)) {
+        if (!change.deleted) {
+          rejected.push({ id: change.id, reason: 'family_data_full' });
+          continue;
+        }
+        if (!existing) continue;
+      }
       if (existing && change.updatedAt <= existing.updatedAt) {
         conflicted.push(existing);
         continue;
@@ -1131,6 +1142,166 @@ describe('修改已有记录', () => {
       byName: '妈妈',
       futureField: 'keep',
     });
+  });
+});
+
+describe('家庭的记录空间满了被拒绝的记录', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  function setup() {
+    const server = new FakeServer();
+    const db = new MemoryDb();
+    const store = new RecordStore(db);
+    const rejected: number[] = [];
+    const waiting: number[] = [];
+    const engine = new SyncEngine(store, db, server, {
+      onRejected: (n) => rejected.push(n),
+      onWaitingForSpace: (n) => waiting.push(n),
+    });
+    return { server, db, store, engine, rejected, waiting };
+  }
+
+  it('还算待同步，不当成已经传好了，也不在同一轮里反复重发', async () => {
+    const d = setup();
+    await d.engine.start();
+    const id = randomUUID();
+    d.server.fullIds.add(id);
+    await d.store.write('event', id, feed());
+    await d.engine.syncNow();
+    expect(d.store.getSnapshot().pendingCount).toBe(1);
+    expect(d.store.getSnapshot().waitingCount).toBe(1);
+    expect(d.db.records.get(id)?.dirty).toBe(true);
+    expect(d.server.requests.filter((r) => r.changes.length > 0)).toHaveLength(1);
+    expect(d.waiting).toEqual([1]);
+    expect(d.rejected).toEqual([]);
+    d.engine.stop();
+  });
+
+  it('不挡住别的记录，马上再同步也不重发', async () => {
+    const d = setup();
+    await d.engine.start();
+    const id = randomUUID();
+    d.server.fullIds.add(id);
+    await d.store.write('event', id, feed());
+    await d.engine.syncNow();
+    const other = randomUUID();
+    await d.store.write('event', other, feed(60, 2000));
+    await d.engine.syncNow();
+    expect(d.server.log.map((r) => r.id)).toEqual([other]);
+    expect(d.store.getSnapshot().pendingCount).toBe(1);
+    const sentIds = d.server.requests.flatMap((r) => r.changes.map((c) => c.id));
+    expect(sentIds.filter((x) => x === id)).toHaveLength(1);
+    expect(d.waiting).toEqual([1]);
+    d.engine.stop();
+  });
+
+  it('腾出空间后，过一阵再同步会补传', async () => {
+    const d = setup();
+    const clock = vi.spyOn(Date, 'now');
+    clock.mockReturnValue(1_000_000);
+    await d.engine.start();
+    const id = randomUUID();
+    d.server.fullIds.add(id);
+    await d.store.write('event', id, feed());
+    await d.engine.syncNow();
+    d.server.fullIds.clear();
+    clock.mockReturnValue(1_000_000 + 10 * 60_000);
+    await d.engine.syncNow();
+    expect(d.server.log.map((r) => r.id)).toEqual([id]);
+    expect(d.store.getSnapshot().pendingCount).toBe(0);
+    expect(d.store.getSnapshot().waitingCount).toBe(0);
+    d.engine.stop();
+  });
+
+  it('还是满的时候再试一次，不重复提示', async () => {
+    const d = setup();
+    const clock = vi.spyOn(Date, 'now');
+    clock.mockReturnValue(1_000_000);
+    await d.engine.start();
+    const id = randomUUID();
+    d.server.fullIds.add(id);
+    await d.store.write('event', id, feed());
+    await d.engine.syncNow();
+    clock.mockReturnValue(1_000_000 + 10 * 60_000);
+    await d.engine.syncNow();
+    expect(d.store.getSnapshot().waitingCount).toBe(1);
+    expect(d.waiting).toEqual([1]);
+    d.engine.stop();
+  });
+
+  it('已经说过空间满了，之后每记一条不再提示：提示条会顶掉“已记录 · 撤销”', async () => {
+    const d = setup();
+    await d.engine.start();
+    const first = randomUUID();
+    const second = randomUUID();
+    d.server.fullIds.add(first);
+    d.server.fullIds.add(second);
+    await d.store.write('event', first, feed());
+    await d.engine.syncNow();
+    await d.store.write('event', second, feed(60, 2000));
+    await d.engine.syncNow();
+    expect(d.store.getSnapshot().waitingCount).toBe(2);
+    expect(d.waiting).toEqual([1]);
+    d.engine.stop();
+  });
+
+  it('等着的都传上去以后又满了，再提示一次', async () => {
+    const d = setup();
+    const clock = vi.spyOn(Date, 'now');
+    clock.mockReturnValue(1_000_000);
+    await d.engine.start();
+    const first = randomUUID();
+    d.server.fullIds.add(first);
+    await d.store.write('event', first, feed());
+    await d.engine.syncNow();
+    d.server.fullIds.clear();
+    clock.mockReturnValue(1_000_000 + 10 * 60_000);
+    await d.engine.syncNow();
+    expect(d.store.getSnapshot().waitingCount).toBe(0);
+    const second = randomUUID();
+    d.server.fullIds.add(second);
+    await d.store.write('event', second, feed(60, 2000));
+    await d.engine.syncNow();
+    expect(d.waiting).toEqual([1, 1]);
+    d.engine.stop();
+  });
+
+  it('重新打开 App 后会再试', async () => {
+    const d = setup();
+    await d.engine.start();
+    const id = randomUUID();
+    d.server.fullIds.add(id);
+    await d.store.write('event', id, feed());
+    await d.engine.syncNow();
+    d.engine.stop();
+    d.server.fullIds.clear();
+    const store = new RecordStore(d.db);
+    await store.load();
+    expect(store.getSnapshot().pendingCount).toBe(1);
+    const engine = new SyncEngine(store, d.db, d.server);
+    await engine.start();
+    expect(d.server.log.map((r) => r.id)).toEqual([id]);
+    expect(store.getSnapshot().pendingCount).toBe(0);
+    engine.stop();
+  });
+
+  it('删掉它不用等：删除服务端照收', async () => {
+    const d = setup();
+    await d.engine.start();
+    const id = randomUUID();
+    d.server.fullIds.add(id);
+    await d.store.write('event', id, feed());
+    await d.engine.syncNow();
+    await d.store.remove(id);
+    expect(d.store.getSnapshot().waitingCount).toBe(0);
+    await d.engine.syncNow();
+    // 服务端从没收到过它，没有东西可删：收下删除，什么都不存。
+    expect(d.server.requests.at(-1)?.changes).toMatchObject([{ id, deleted: true }]);
+    expect(d.server.log).toEqual([]);
+    expect(d.store.getSnapshot().pendingCount).toBe(0);
+    d.engine.stop();
   });
 });
 
