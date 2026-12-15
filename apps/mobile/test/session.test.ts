@@ -1,6 +1,41 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Api, ApiFailure } from '../src/lib/api';
-import { sessionOwner, shouldClearLocalData, timezoneToSync } from '../src/lib/sessionLogic';
+import {
+  parseStoredMe,
+  sessionOwner,
+  shouldClearLocalData,
+  timezoneToSync,
+} from '../src/lib/sessionLogic';
+
+describe('启动时读缓存的身份', () => {
+  const me = {
+    user: { id: 'u1', email: 'test@example.com', displayName: '测试' },
+    emailVerified: true,
+    family: { id: 'f1', name: '测试的家' },
+    role: 'admin',
+    label: '爸爸',
+    members: [],
+    invites: [],
+    prefs: {},
+  };
+  it('完好的原样读出来，不认识的字段也留着', () => {
+    expect(parseStoredMe(JSON.stringify({ ...me, later: 1 }))).toEqual({ ...me, later: 1 });
+  });
+  it('没存过就是没有', () => {
+    expect(parseStoredMe(null)).toBeNull();
+  });
+  it('写到一半被截断的内容当作没有，不能抛错把 App 卡在启动页', () => {
+    expect(parseStoredMe(JSON.stringify(me).slice(0, 40))).toBeNull();
+    expect(parseStoredMe('')).toBeNull();
+  });
+  it('不是一份身份的内容当作没有', () => {
+    expect(parseStoredMe('null')).toBeNull();
+    expect(parseStoredMe('[]')).toBeNull();
+    expect(parseStoredMe('"u1"')).toBeNull();
+    expect(parseStoredMe(JSON.stringify({ ...me, user: null }))).toBeNull();
+    expect(parseStoredMe(JSON.stringify({ ...me, user: { displayName: '测试' } }))).toBeNull();
+  });
+});
 
 describe('夜间安静跟随手机的时区', () => {
   it('新用户的默认时区要换成手机的', () => {

@@ -48,7 +48,7 @@ import { applyLocale, deviceLanguageTag } from './locale';
 import { clearHttpCache, clearLocalMedia } from './media';
 import { scheduleFeedReminders, unregisterPushToken } from './notifications';
 import { summarizeRemote } from './remoteSummary';
-import { sessionOwner, shouldClearLocalData, timezoneToSync } from './sessionLogic';
+import { parseStoredMe, sessionOwner, shouldClearLocalData, timezoneToSync } from './sessionLogic';
 import { ME_KEY, OWNER_KEY, SERVER_KEY, TOKEN_KEY } from './storedSession';
 import { useTheme } from './themePref';
 import { getUploadRuntime } from './uploadRuntime';
@@ -228,10 +228,10 @@ export function AppProvider({ children, fallback }: { children: ReactNode; fallb
       setHasSynced(synced === '1');
       setVerifySkippedBy(skippedBy);
       setServices({ db, store, uploads, api, engine });
-      if (token && savedMe) {
-        // 先用缓存的身份立刻进入 App：没网时也不能挡住半夜的记录。
-        setMeState(JSON.parse(savedMe) as MeResponse);
-      }
+      // 先用缓存的身份立刻进入 App：没网时也不能挡住半夜的记录。
+      // 读不懂时不设：令牌还在，下面的 refreshMe 联网后会重新取。
+      const cachedMe = token ? parseStoredMe(savedMe) : null;
+      if (cachedMe) setMeState(cachedMe);
       setBooted(true);
     })();
     return () => {
