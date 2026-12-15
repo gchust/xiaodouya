@@ -40,7 +40,8 @@ export const today: Catalog['today'] = {
   vaccineReminderA11y: 'Vaccine reminder',
   vaccination: 'Vaccination',
   vaccineReminder: 'Vaccine reminder',
-  awake: 'Woke up',
+  // 健康提示（health.sleep.forgotten）里引的是这个按钮上的字，两处要一起改。
+  awake: 'Awake',
   sleep: 'Sleep',
   filterAll: 'All',
   filterTemp: 'Temp',

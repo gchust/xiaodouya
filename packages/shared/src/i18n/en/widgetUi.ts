@@ -10,7 +10,7 @@ export const widgetUi: Catalog['widgetUi'] = {
   logFeed: (amount) => `Record a feed of ${amount}`,
   pickAmount: 'Choose amount',
   pickAmountA11y: 'Open the app to choose an amount',
-  awake: 'Woke up',
+  awake: 'Awake',
   fellAsleepAt: (clock) => `Asleep ${clock}`,
   sleepingA11y: (detail) => `Asleep, ${detail}`,
   logAwake: 'Log wake-up',
