@@ -86,6 +86,7 @@
 - **定时任务的 `storageConfig()` 用的是假的 `APP_SECRET`。** 拿它解密家庭自带存储的快照一定失败，还会把重试次数白白耗掉。所以没有真实密钥时不认领这些记录。另外 GitHub 上没设置的 Secret 展开成空字符串，不能盖掉假值，否则配置校验失败，整个任务都跑不了。
 - **已经上线后才加配额，要让超额的家庭什么都不丢。** 配额只拦新上传，不拦读、同步和删除，清理也不看配额。
 - **开发 SeaweedFS 的卷位用满后，写入新 Bucket 返回 500。** 它给每个 Bucket 单独分卷，`-volume.max=20` 用完就报 `No writable volume`，已有的 Bucket 不受影响。看起来像预签名出错，先看 S3 容器的日志。
+- **一天里跑很多轮服务端测试，也会把开发 SeaweedFS 写到已有的 Bucket 都 500。** 2026-12-15 两个会话各跑了十几轮 `pnpm test:server`，之后 `xiaodouya-dev` 这个已有的 Bucket 也写不进去：S3 容器日志是 `failed to find writable volumes for collection:xiaodouya-dev` 和 `create 7 volume, created 0: Not enough data nodes found`，磁盘只用了 30%，数据目录 7 GB、20 个卷位全占着。测试里的现象是 117 条失败，都是 `PUT 失败：500` 或 `expected 500 to be 200`，和代码无关。处理办法和磁盘满时一样：不动共用的容器，自己起一个（命令见“测试方法”里磁盘满的那一条），用 `TEST_S3_ENDPOINT` 重跑；`cloud-backup.test.ts` 写死了 59000，这时它的 6 条仍然失败（5 条是上传 500，“不确认就不恢复”是前面没恢复成导致的 `relation "families" does not exist`）。
 - **账号删了，预签名上传链接还有效。** 手机上的上传可能在删除之后才到达，文件就永远留在存储里了。没传完的文件要等链接过期后再删一次。
 - **删除文件时存储配置已经没了。** `storage_configs` 随家庭级联删除，队列要带着配置的快照（Secret 仍是加密的）。删除也会连接用户填的地址，同样要过 SSRF 检查。
 - **缓存目录里也有用户的文件。** 打开过的证件（`open-*`）、成长册、导出文件和系统选择器的副本都在 `Paths.cache`，只清 `uploads/` 和图片缓存的话，退出后还留在手机上。
@@ -258,6 +259,7 @@
 - **整个 APK 每次构建都不一样，比较要看里面的内容。** 同一个键的两次构建（run 41460782478 和 41468801018）APK 的哈希不同，`assets/index.android.bundle` 和 `assets/app.config` 完全相同，所以 `compare-apk.sh` 比这两个文件。
 - **汇总 job 要 `if: always()`，并且区分“跳过是对的”和“前面失败导致跳过”。** `CI 结果` 按 `changes` 的判断核对：要跑却是 `skipped` 算失败，否则 APK 没构建出来时 E2E 被跳过，结果还是绿的。
 - **CI 模拟器偶尔和 adb 断开几秒，是模拟器那一侧关的连接。** adb server 记 `emulator-5554: connection terminated: read failed`，设备上 adbd 记 `write failed`，几秒后自己连回来。105 个 job 日志里 adb server 一次都没重启，logcat 里没有 OOM 和 App 崩溃，CPU steal 是 0，唯一记到现场的那次整机 CPU 只用了四成。分组以来约每 10 个分组 job 一次。排除过的：Maestro 进程反复启动（压测 681 次启动 0 次断开，重装和不重装驱动都一样）、`dismiss-anr.sh` 的轮询（只跑它的对照组 0 次），`adb track-devices` 在约 45 个带记录的 job 里也没看到被漏掉的断开。和两件事相关：开机后 50–112 秒（记到的 10 次里 6 次）；流程 03b 关飞行模式后 4–8 秒（3 次，每次都在 Wi-Fi 重新连上、默认网络切过去之后 1–2 秒，正是积压的 59 个上传开始传的时候，见 run 41574375290 第 5 次的 logcat）。流程 06、19 也关飞行模式，但没有积压的上传，没断过。样本太少，机制没有查到；Maestro 也有同样的报告（mobile-dev-inc/Maestro#3720）。所以不加等待、不改 `cores`，靠整组重跑兜住（见“测试方法”）。
+- **`03b_upload_control` 是 adb 断开最常出现的地方。** 2026-12-15 同一小时里 #140（run 的 `files` 组，09:03）和 #143（09:01）各重跑了一次，都是这条流程报 `DeviceServerDiedException`，整组重跑后通过；两个 PR 都不改上传。同一天其余 6 轮 CI 四组都是 0 次。看到 `files` 组重跑先核对是不是这一条。
 - **托管 Runner 可能整个失联，什么都留不下。** F-135 的 run 41987018962 里 `family` 组跑到 54 分钟时 GitHub 报 `The hosted runner lost communication with the server`：日志下载是 `BlobNotFound`，产物一个都没传，`CI 结果` 的断开统计里没有这一组，`e2e.sh` 的整组重跑也兜不住。同一份代码上一轮 16 分钟通过。没有现场就没法判断原因，只能重新推送再跑；如实记下 run id，不要当成通过。
 - **系统镜像的下载偶尔拿到坏包。** 现象是 `Error on ZipFile unknown archive`，模拟器没起来 job 就失败了，什么现场也没有，1 分钟多一点结束（run 41465842346 的 `vaccine` 组）。四组各下载一次，碰上的机会多了，所以 `ci.yml` 先单独下载并只重试这一步。测试失败不重试。
 - **`gh api .../actions/jobs/<id>/logs` 会拒绝输出日志。** 日志里有颜色转义，gh 报 `the response contains terminal escape sequences`，要加 `--allow-escape-sequences`，写进文件后再去掉转义。
@@ -355,6 +357,9 @@
 - **CI 模拟器偶尔整轮都没有 Wi-Fi。** run 43492088930 第一次运行时 vaccine 组的截图从流程 09a 起状态栏就只有 `3G`，流程 23a 打开了“仅在 Wi-Fi 下自动下载”，等 60 秒也没有下载，断言 `已下载好` 失败。和这个 PR 的改动无关，`e2e-env-failure` 只认 adb 断开，不会自动重跑；先看失败截图的状态栏，确认是网络后手动重跑失败的 job（重跑后通过）。
 - **E2E 里“昨天的某个时刻”和“过去 24 小时”放在一起，零点后就不成立。** 11a1 补记到昨天、再断言它不在过去 24 小时里：零点刚过时昨天 23 点、凌晨 3 点都还在 24 小时里，CI 在那个钟点跑就会红。要它一定在 24 小时外就用 `前天`（F-172）。
 - **删除后紧接着点页面底部的按钮，可能点在 Toast 的 `撤销` 上。** E2E 构建的 Toast 留 8 秒，页面短（只跑了依赖的流程）时 `补记` 正好在它下面，点下去刚删的记录又回来了，后面找不到菜单。先 `extendedWaitUntil notVisible toast-undo` 再点（11a1，F-172）。
+- **本机同时跑几套 `pnpm test:server` 会互相拖到超时。** 单独跑一套约 8–10 分钟；2026-12-15 两个工作区同时跑（另一个会话还在用模拟器，负载 18 左右），10 分钟的时限内都没跑完。多个分支要验证时排队串行跑，后台命令的时限放宽到 30 分钟以上。
+- **`data.test.ts` 的“S3 返回错误（如链接过期）时重新申请链接重试”在负载高时会失败。** 它用真实计时等 30 毫秒再断言重试了两次，机器忙的时候 30 毫秒不够，报 `expected 1 to be 2`。2026-12-15 `pnpm check` 里失败过一次，同一份代码重跑通过，单独连跑 5 次都过。遇到先重跑；还没有改成不依赖真实时间。
+- **合并几个互不相关的 PR 时，可以在“最新 main 合并进这些分支”的结果上本地跑一遍，再一起合并。** `git merge` 出来的树和 GitHub 依次合并的结果是同一棵（合并后用 `git rev-parse origin/main^{tree}` 核对过），不用每合并一个就让其余的 rebase、再等一轮 CI。前提是每个 PR 自己的 CI 已经全绿。
 
 ## 并行开发
 
