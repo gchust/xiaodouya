@@ -26,7 +26,7 @@ import {
 import { type CoreServices, getCoreServices } from '../data/services';
 import { LAST_SYNC_KEY, ROLE_KEY } from '../data/syncEngine';
 import { DEFAULT_API_URL } from '../lib/config';
-import { applyLocale } from '../lib/locale';
+import { applyClockStyle, applyLocale } from '../lib/locale';
 import { readStoredSession } from '../lib/storedSession';
 import { runWidgetAction } from './actions';
 import { readWidgetAvatar, updateWidgetAvatar } from './avatarCache';
@@ -74,6 +74,7 @@ async function readSession(core: CoreServices) {
   const { token, serverUrl, me } = await readStoredSession();
   // 可能是系统在 App 没开时拉起的，这时还没有 AppProvider 定下语言。
   applyLocale((me?.prefs as Prefs | undefined)?.locale);
+  applyClockStyle();
   // 同步时发现角色变了会先写到本地，比缓存的账号信息新。任何一边说不能看，就不能看。
   const syncedRole = (await core.db.getMeta(ROLE_KEY)) as Role | null;
   const role = syncedRole === 'viewer' ? 'viewer' : (me?.role ?? null);

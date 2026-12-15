@@ -23,6 +23,11 @@ export const domain = {
     dateHeader: (date: Date) =>
       `${date.getMonth() + 1}月${date.getDate()}日 · 星期${'日一二三四五六'[date.getDay()]}`,
     shortDate: (date: Date) => `${date.getMonth() + 1}月${date.getDate()}日`,
+    /** 12 小时制的钟点，`hour` 是 1–12，`minute` 已经补成两位。 */
+    clock12: (hour: number, minute: string, pm: boolean) =>
+      `${pm ? '下午' : '上午'}${hour}:${minute}`,
+    /** 12 小时制下时刻下拉里的“时”。 */
+    hour12: (hour: number, pm: boolean) => `${pm ? '下午' : '上午'} ${hour}`,
   },
   /** 服务端发给家人的推送。 */
   push: {

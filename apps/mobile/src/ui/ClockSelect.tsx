@@ -1,4 +1,4 @@
-import { t } from '@xiaodouya/shared';
+import { hourLabel, t } from '@xiaodouya/shared';
 import { useEffect, useRef, useState } from 'react';
 import {
   FlatList,
@@ -98,7 +98,8 @@ export function ClockSelect({
   };
 
   const button = (part: Part) => {
-    const text = pad(current[part]);
+    // 12 小时制时“时”写成 `2 PM`，下拉里还是一天的 24 个小时，点一下就选好。
+    const text = part === 'hour' ? hourLabel(current.hour) : pad(current.minute);
     const expanded = open?.part === part;
     return (
       <Pressable
@@ -195,11 +196,12 @@ function Dropdown({
           initialScrollIndex={initialIndex}
           showsVerticalScrollIndicator
           renderItem={({ item }) => {
-            const text = pad(item);
+            const text = anchor.part === 'hour' ? hourLabel(item) : pad(item);
             const isSelected = item === selected;
             return (
               <Pressable
-                testID={`${testID}-${anchor.part}-${text}`}
+                // testID 一直是 24 小时制的两位数，不跟着显示变。
+                testID={`${testID}-${anchor.part}-${pad(item)}`}
                 accessibilityRole="button"
                 accessibilityLabel={
                   anchor.part === 'hour' ? t().ui.hourOption(text) : t().ui.minuteOption(text)

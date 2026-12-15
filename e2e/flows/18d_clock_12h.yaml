@@ -1,0 +1,70 @@
+# 12 小时制：钟点和时刻下拉跟着手机的系统设置，不看语言。e2e.sh 在这条流程开始前把系统改成
+# 12 小时制，结束后不管成败都改回 24（scripts/e2e.sh 的 clock_for）；别的流程都在 24 小时制下跑。
+# 界面是中文（E2E 构建固定中文），所以写的是“上午3:04”。测试用的记录最后删掉。
+appId: com.gchust.xiaodouya
+---
+- launchApp
+- extendedWaitUntil:
+    visible: { id: today-screen }
+    timeout: 30000
+
+# ─── 时刻下拉：一天的 24 个小时写成上午、下午，点一下选好 ───
+- tapOn: { id: action-feed }
+- tapOn: { id: offset-custom }
+# 前天：不管几点跑都不是未来，也不在今天页的时间线里。
+- tapOn: { id: time-day-2 }
+- tapOn: { id: time-hour }
+- assertVisible: { id: time-hour-list }
+- takeScreenshot: .artifacts/e2e-18d-hour-list
+# 列表只画出当前钟点附近的几行，先滑到最上面再点（和流程 11a1 一样）。
+- repeat:
+    while:
+      notVisible: { id: time-hour-00 }
+    times: 6
+    commands:
+      - swipe:
+          from: { id: time-hour-list }
+          direction: DOWN
+- tapOn: { id: time-hour-03 }
+- assertVisible:
+    id: time-hour
+    text: ".*上午 3.*"
+- tapOn: { id: time-minute }
+- repeat:
+    while:
+      notVisible: { id: time-minute-00 }
+    times: 15
+    commands:
+      - swipe:
+          from: { id: time-minute-list }
+          direction: DOWN
+- tapOn: { id: time-minute-04 }
+- takeScreenshot: .artifacts/e2e-18d-time-row
+- tapOn: { id: ml-chip-60 }
+- tapOn: { id: feed-save }
+- extendedWaitUntil:
+    notVisible: { id: feed-save }
+    timeout: 10000
+
+# ─── 全部记录：钟点是 12 小时制 ──────────────────────
+- scrollUntilVisible:
+    element: { id: records-open }
+- tapOn: { id: records-open }
+- extendedWaitUntil:
+    visible: { id: records-screen }
+    timeout: 15000
+# 前天的记录排在同组别的流程留下的记录下面，要往下找。
+- scrollUntilVisible:
+    element: 喂奶 60ml
+- assertVisible: 上午3:04
+- assertNotVisible: "03:04"
+- takeScreenshot: .artifacts/e2e-18d-records
+- tapOn: 喂奶 60ml
+- assertVisible:
+    id: event-detail
+    text: ".*上午3:04.*"
+- tapOn: { id: event-delete }
+- tapOn: { id: delete-sheet-confirm }
+- extendedWaitUntil:
+    notVisible: 喂奶 60ml
+    timeout: 10000

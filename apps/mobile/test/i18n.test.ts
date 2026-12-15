@@ -2,7 +2,9 @@ import {
   apiErrorMessage,
   defaultPrefs,
   type EventData,
+  formatClock,
   getLocale,
+  setClockStyle,
   setLocale,
   storageTestMessage,
   withLocale,
@@ -15,15 +17,60 @@ import { uploadCardStatus } from '../src/lib/uploadStatus';
 
 const locales = vi.hoisted(() => ({
   list: [{ languageTag: 'en-US' }] as { languageTag: string }[],
+  calendars: [{ uses24hourClock: true }] as { uses24hourClock: boolean | null }[],
+  calendarsThrow: false,
 }));
-vi.mock('expo-localization', () => ({ getLocales: () => locales.list }));
+vi.mock('expo-localization', () => ({
+  getLocales: () => locales.list,
+  getCalendars: () => {
+    if (locales.calendarsThrow) throw new Error('no calendars');
+    return locales.calendars;
+  },
+}));
 vi.mock('../src/lib/config', () => ({ IS_E2E: false, DEFAULT_API_URL: '' }));
 
-const { applyLocale } = await import('../src/lib/locale');
+const { applyLocale, applyClockStyle } = await import('../src/lib/locale');
 
 afterEach(() => {
   setLocale('zh');
+  setClockStyle('24h');
   locales.list = [{ languageTag: 'en-US' }];
+  locales.calendars = [{ uses24hourClock: true }];
+  locales.calendarsThrow = false;
+});
+
+describe('12 / 24 小时制的来源', () => {
+  const afternoon = new Date(2026, 11, 15, 14, 20).getTime();
+
+  it('跟手机的系统设置，不跟语言：中文手机关了 24 小时制就是 12 小时制', () => {
+    locales.list = [{ languageTag: 'zh-Hans-CN' }];
+    applyLocale(undefined);
+    locales.calendars = [{ uses24hourClock: false }];
+    expect(applyClockStyle()).toBe('12h');
+    expect(formatClock(afternoon)).toBe('下午2:20');
+    locales.calendars = [{ uses24hourClock: true }];
+    expect(applyClockStyle()).toBe('24h');
+    expect(formatClock(afternoon)).toBe('14:20');
+  });
+
+  it('英文手机开着 24 小时制就是 24 小时制', () => {
+    applyLocale(undefined);
+    locales.calendars = [{ uses24hourClock: true }];
+    applyClockStyle();
+    expect(formatClock(afternoon)).toBe('14:20');
+    locales.calendars = [{ uses24hourClock: false }];
+    applyClockStyle();
+    expect(formatClock(afternoon)).toBe('2:20 PM');
+  });
+
+  it('读不到系统设置时是 24 小时制，不报错', () => {
+    locales.calendars = [];
+    expect(applyClockStyle()).toBe('24h');
+    locales.calendars = [{ uses24hourClock: null }];
+    expect(applyClockStyle()).toBe('24h');
+    locales.calendarsThrow = true;
+    expect(applyClockStyle()).toBe('24h');
+  });
 });
 
 describe('语言来源', () => {

@@ -40,6 +40,8 @@ cleanup() {
   [ -n "$MONITOR_PID" ] && kill -- "-$MONITOR_PID" 2>/dev/null || true
   # 断在大字体流程中间时也要改回来：模拟器是共用的，后面的截图都按 1 倍字体看。
   adb shell settings put system font_scale 1.0 >/dev/null 2>&1 || true
+  # 12 小时制的流程同理。App 跟着这个系统设置走，留在 24 小时制，和流程里断言的钟点一致。
+  adb shell settings put system time_12_24 24 >/dev/null 2>&1 || true
 }
 trap cleanup EXIT
 
@@ -47,6 +49,14 @@ trap cleanup EXIT
 font_scale_for() {
   case "$1" in
     18c_font_scale) echo 1.3 ;;
+  esac
+}
+
+# 系统的 12 / 24 小时制。App 跟着它走，而模拟器默认是 en-US 的 12 小时制：每次尝试开始时固定成 24，
+# 流程里断言的都是 `14:20` 这样的钟点。只有下面列的流程在开始前改成 12，结束后不管成败都改回 24。
+clock_for() {
+  case "$1" in
+    18d_clock_12h) echo 12 ;;
   esac
 }
 
@@ -143,12 +153,13 @@ media_count() {
 # 一次完整的尝试：重装 App、新 RUN_ID（新账号），按顺序跑完再核对文件。
 # 返回 0 通过，ENV_FAILURE 是环境断开，其他是真的失败。
 run_attempt() {
-  local flows=("$@") flow run_id status media_before media_after scale
+  local flows=("$@") flow run_id status media_before media_after scale clock
   wait_for_device 5 || return 1
   # 上一次尝试可能断在飞行模式里（流程 03b、06、19 会开）。
   adb shell cmd connectivity airplane-mode disable >/dev/null 2>&1 || true
   # 流程 18c 断在模拟器断开时，流程后面的改回可能没生效，整组重跑前先改回 1 倍字体。
   adb shell settings put system font_scale 1.0 >/dev/null 2>&1 || true
+  adb shell settings put system time_12_24 24 >/dev/null 2>&1 || true
   adb uninstall com.gchust.xiaodouya >/dev/null 2>&1 || true
   # 安装是幂等的，断开时等连上再装一次就行，不用整组重跑。
   adb install -r "$APK" || { wait_for_device 5 && adb install -r "$APK"; } || return 1
@@ -167,9 +178,12 @@ run_attempt() {
     esac
     scale="$(font_scale_for "$(basename "$flow" .yaml)")"
     [ -z "$scale" ] || adb shell settings put system font_scale "$scale"
+    clock="$(clock_for "$(basename "$flow" .yaml)")"
+    [ -z "$clock" ] || adb shell settings put system time_12_24 "$clock"
     status=0
     run_flow "$flow" "$run_id" || status=$?
     [ -z "$scale" ] || adb shell settings put system font_scale 1.0 || true
+    [ -z "$clock" ] || adb shell settings put system time_12_24 24 || true
     [ "$status" -eq 0 ] || return "$status"
   done
   node e2e/verify-uploads.mjs "$run_id" "${flows[@]}" || return 1

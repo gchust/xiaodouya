@@ -24,6 +24,8 @@ export const domain: Catalog['domain'] = {
     fullDate: (date) => `${shortDate(date)}, ${date.getFullYear()}`,
     dateHeader: (date) => `${shortDate(date)} · ${WEEKDAYS[date.getDay()]}`,
     shortDate,
+    clock12: (hour, minute, pm) => `${hour}:${minute} ${pm ? 'PM' : 'AM'}`,
+    hour12: (hour, pm) => `${hour} ${pm ? 'PM' : 'AM'}`,
   },
   push: {
     title: (name) => `${name} just logged`,

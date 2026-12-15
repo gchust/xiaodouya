@@ -68,11 +68,6 @@ export function agePartsText({ months, days }: Age): string {
 
 const pad = (n: number) => String(n).padStart(2, '0');
 
-export function formatClock(ms: number): string {
-  const d = new Date(ms);
-  return `${pad(d.getHours())}:${pad(d.getMinutes())}`;
-}
-
 export function formatMonthDay(ms: number): string {
   return t().domain.time.monthDay(new Date(ms));
 }

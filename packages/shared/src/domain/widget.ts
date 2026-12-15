@@ -13,7 +13,7 @@ import {
   type MediaRef,
   type Role,
 } from '../schemas';
-import { dayNumber, formatClock, startOfLocalDay } from './age';
+import { dayNumber, startOfLocalDay } from './age';
 import {
   breastFeedState,
   finishBreastFeed,
@@ -21,6 +21,7 @@ import {
   nextBreastSide,
   startBreastFeed,
 } from './breastfeeding';
+import { formatClock } from './clock';
 import { type DaySummary, summarizeDay } from './events';
 import {
   estimateNextFeed,
