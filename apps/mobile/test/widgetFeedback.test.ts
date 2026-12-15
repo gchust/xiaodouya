@@ -148,6 +148,10 @@ async function settle() {
   for (let i = 0; i < 60; i++) await Promise.resolve();
 }
 
+// 每条用例都重新加载一遍 controller（连着整个 App 的模块），机器忙的时候光加载就超过默认的 5 秒，
+// 用例还没开始断言就超时了（2026-12-15，负载 50 以上时反复出现）。断言用的是假定时器，不受这个时限影响。
+vi.setConfig({ testTimeout: 30_000 });
+
 async function loadController() {
   vi.resetModules();
   return import('../src/widgets/controller');

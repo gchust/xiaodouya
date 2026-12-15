@@ -815,7 +815,8 @@ describe('上传队列', () => {
     });
     const queue = new UploadQueue(new MemoryDb(), transport, { sleepMs: () => 1 });
     await queue.enqueue([job()]);
-    await new Promise((r) => setTimeout(r, 30));
+    // 等到重试真的发生，不等固定的时间：机器忙的时候 30 毫秒不够，断言会赶在重试前面（2026-12-15）。
+    await vi.waitFor(() => expect(puts).toBe(2), { timeout: 5_000 });
     await queue.idle();
     expect(puts).toBe(2);
     expect(urls).toBe(2);
