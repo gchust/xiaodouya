@@ -1520,6 +1520,35 @@ describe('文件上传（真实 S3 协议）', () => {
     return json.urls[0]!;
   }
 
+  it('文件 id 的范围定下来就不能换：不能先按回忆预留，再按证件重新预留', async () => {
+    const { admin } = await newFamily();
+    const viewer = await join(admin.token, 'viewer', '外婆');
+    const first = await uploadUrl(admin.token);
+    expect(first.status).toBe(200);
+    const again = await uploadUrl(admin.token, { id: first.id, scope: 'document' });
+    expect(again.status).toBe(403);
+    // 同一个 id 的另一个变体也一样。
+    const thumb = await uploadUrl(admin.token, {
+      id: first.id,
+      scope: 'document',
+      variant: 'thumb',
+    });
+    expect(thumb.status).toBe(403);
+    // 范围没变的重新预留照常：上传失败后重试走的就是这条路。
+    const retry = await uploadUrl(admin.token, { id: first.id });
+    expect(retry.status).toBe(200);
+    const put = await fetch(retry.json.url, {
+      method: 'PUT',
+      headers: retry.json.headers,
+      body: bytes,
+    });
+    expect(put.status).toBe(200);
+    await api('POST', `/v1/media/${first.id}/complete`, {
+      token: admin.token,
+      body: { variant: 'original' },
+    });
+    expect((await urlFor(viewer.token, first.id)).url).toBeTruthy();
+  });
   it('预签名直传、完成校验、下载，内容完全一致', async () => {
     const { admin } = await newFamily();
     const id = await uploadAll(admin.token);

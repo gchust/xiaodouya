@@ -2110,6 +2110,9 @@ export function createApp({
     if (siblings.some((r) => r.owner_id !== owner || (r.owner_id && r.scope !== body.scope))) {
       fail(403, 'forbidden', '没有权限');
     }
+    // 一个文件 id 的范围定下来就不能换。行里记的范围决定谁能读、链接多久过期；重新预留只换了存放位置，
+    // 范围还是原来的，证件就会按回忆的规则发给只看回忆的家人。
+    if (siblings.some((r) => r.scope !== body.scope)) fail(403, 'forbidden', '没有权限');
     if (existing?.status === 'ready') fail(409, 'already_uploaded', '文件已经上传过了');
 
     const storage = await activeStorage(sql, config, m.familyId);
