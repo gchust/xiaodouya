@@ -286,6 +286,20 @@ function fail(
   });
 }
 
+/**
+ * 路径里的 id。格式不对当作找不到：原样拼进 `::uuid` 的话 Postgres 报语法错误，
+ * 调用方收到的是 500，日志里也多一条和服务端无关的报错。
+ */
+function uuidParam(
+  c: { req: { param(name: string): string | undefined } },
+  name: string,
+  message: string,
+): string {
+  const parsed = z.uuid().safeParse(c.req.param(name));
+  if (!parsed.success) fail(404, 'not_found', message);
+  return parsed.data;
+}
+
 async function parseBody<T extends z.ZodType>(
   c: { req: { json(): Promise<unknown> } },
   schema: T,
@@ -1488,7 +1502,8 @@ export function createApp({
 
   v1.delete('/invites/:id', async (c) => {
     const m = requireAdmin(c);
-    await sql`DELETE FROM invites WHERE id = ${c.req.param('id')}::uuid AND family_id = ${m.familyId} AND used_at IS NULL`;
+    const id = uuidParam(c, 'id', '找不到这个邀请');
+    await sql`DELETE FROM invites WHERE id = ${id}::uuid AND family_id = ${m.familyId} AND used_at IS NULL`;
     return c.json({ ok: true });
   });
 
@@ -1523,7 +1538,7 @@ export function createApp({
   v1.patch('/family/members/:userId', async (c) => {
     const m = requireAdmin(c);
     const body = await parseBody(c, UpdateMemberRequest);
-    const target = c.req.param('userId');
+    const target = uuidParam(c, 'userId', '找不到这位家人');
     await sql.begin(async (tx) => {
       await lockFamilyAsAdmin(tx, m.familyId, c.get('user').id);
       if (body.role && body.role !== 'admin') await assertNotLastAdmin(tx, m.familyId, target);
@@ -1540,7 +1555,7 @@ export function createApp({
 
   v1.delete('/family/members/:userId', async (c) => {
     const m = requireAdmin(c);
-    const target = c.req.param('userId');
+    const target = uuidParam(c, 'userId', '找不到这位家人');
     await sql.begin(async (tx) => {
       await lockFamilyAsAdmin(tx, m.familyId, c.get('user').id);
       await assertNotLastAdmin(tx, m.familyId, target);
@@ -2273,7 +2288,7 @@ export function createApp({
   v1.post('/media/:id/complete', async (c) => {
     const m = requireUploader(c);
     const { variant } = await parseBody(c, CompleteUploadRequest);
-    const id = c.req.param('id');
+    const id = mediaIdParam(c);
     const [row] = await sql<
       {
         family_id: string;
