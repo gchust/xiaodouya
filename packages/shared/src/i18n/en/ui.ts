@@ -2,6 +2,10 @@ import type { Catalog } from '../zh';
 import { plural } from './plural';
 
 export const ui: Catalog['ui'] = {
+  discardTitle: 'Discard your changes?',
+  discardBody: "If you close this, what you wrote or picked won't be kept.",
+  discard: 'Discard',
+  keepEditing: 'Keep editing',
   recordTooLarge: 'This is over the size limit, so it was not saved',
   uploadFailed: 'Upload failed',
   storageKeepsFailing: 'Storage keeps returning errors. Check the storage settings, then retry.',

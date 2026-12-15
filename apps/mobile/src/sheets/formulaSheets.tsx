@@ -15,12 +15,12 @@ import {
   presetToForm,
   t,
 } from '@xiaodouya/shared';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
 import { useApp, useRecords, useRegion } from '../lib/app';
 import { colors, themedStyles } from '../theme';
 import { useDeleteConfirm } from '../ui/DeleteConfirm';
-import { useFeedback } from '../ui/overlays';
+import { useFeedback, useUnsavedGuard } from '../ui/overlays';
 import { Button, Chip, Field, Muted, SectionTitle } from '../ui/primitives';
 
 const milkLabel = (type: MilkType): string => t().nutritionUi[type];
@@ -201,6 +201,9 @@ export function FormulaEditor({
     () => initialForm ?? (existing ? formulaFormFromData(existing) : emptyFormulaForm()),
   );
   const [error, setError] = useState<string | null>(null);
+  // 对着罐身填的七个数字，误触遮罩不能就没了。从预置带出来、还没动过的不算。
+  const untouched = useRef(form).current;
+  useUnsavedGuard(JSON.stringify(form) !== JSON.stringify(untouched));
   const setField = (key: NutrientKey, text: string) =>
     setForm((f) => ({ ...f, fields: { ...f.fields, [key]: text } }));
 
