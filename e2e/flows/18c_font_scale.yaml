@@ -24,6 +24,7 @@ appId: com.gchust.xiaodouya
 - extendedWaitUntil:
     notVisible: { id: feed-save }
     timeout: 10000
+- runFlow: { file: ../helpers/timeline-tab.yaml, env: { TAB: feed } }
 - scrollUntilVisible:
     element: 喂奶 70ml
 # 一行高 58 像素（断成两行时是 112）。只在今天页里找，避开状态栏的钟点。

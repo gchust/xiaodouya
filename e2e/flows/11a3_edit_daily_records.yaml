@@ -6,6 +6,8 @@ appId: com.gchust.xiaodouya
 - extendedWaitUntil:
     visible: { id: today-screen }
     timeout: 30000
+# 尿布、睡眠、体温、吃药、洗澡都要看：切到“全部”（下面会滚回快捷按钮）。
+- runFlow: { file: ../helpers/timeline-tab.yaml, env: { TAB: all } }
 
 # ─── 尿布：改类型 ──────────────────────────────
 - scrollUntilVisible:

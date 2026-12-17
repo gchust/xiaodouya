@@ -5,6 +5,12 @@ appId: com.gchust.xiaodouya
 - extendedWaitUntil:
     visible: { id: today-screen }
     timeout: 30000
+# 断网记的喂奶要在时间线上看得到：切到“喂奶”。选的 tab 记在手机上，重启后还是它。
+- runFlow: { file: ../helpers/timeline-tab.yaml, env: { TAB: feed } }
+# 切 tab 时页面会往下滚，快捷按钮要回到屏幕上再点。
+- scrollUntilVisible:
+    element: { id: action-feed }
+    direction: UP
 - setAirplaneMode: enabled
 - tapOn: { id: action-feed }
 - tapOn: { id: ml-chip-60 }

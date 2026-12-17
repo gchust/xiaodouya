@@ -9,6 +9,12 @@ appId: com.gchust.xiaodouya
 - extendedWaitUntil:
     visible: { id: today-screen }
     timeout: 30000
+# 只看喂奶：切到“喂奶”，改到 24 小时以外的那几条“看不到”才说明真的移走了。
+- runFlow: { file: ../helpers/timeline-tab.yaml, env: { TAB: feed } }
+# 切 tab 时页面会往下滚，快捷按钮要回到屏幕上再点。
+- scrollUntilVisible:
+    element: { id: action-feed }
+    direction: UP
 
 # ─── 喂奶：把时间改到昨天，再改回来 ────────────────
 - tapOn: { id: action-feed }

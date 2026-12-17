@@ -71,6 +71,8 @@ appId: com.gchust.xiaodouya
 - extendedWaitUntil:
     notVisible: { id: feed-save }
     timeout: 10000
+# 要看的是时间线那一行，不是提示，先选喂奶这一栏。
+- runFlow: { file: ../helpers/timeline-tab.yaml, env: { TAB: feed } }
 - assertVisible: 喂奶 4oz
 # 体温按华氏度：默认 98.2°F，加 11 次 0.2 到 100.4°F，就是 38℃
 - tapOn: { id: action-more }
@@ -135,4 +137,5 @@ appId: com.gchust.xiaodouya
     visible: { id: today-screen }
     timeout: 10000
 # 同一条记录，存的是 118ml，只是显示变了
+- runFlow: { file: ../helpers/timeline-tab.yaml, env: { TAB: feed } }
 - assertVisible: 喂奶 118ml

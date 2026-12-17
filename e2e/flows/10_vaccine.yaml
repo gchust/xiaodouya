@@ -16,6 +16,8 @@ appId: com.gchust.xiaodouya
 - extendedWaitUntil:
     notVisible: { id: vaccine-save }
     timeout: 10000
+# 接种只在时间线的“全部”里，不选的话等到的可能只是提示。
+- runFlow: { file: ../helpers/timeline-tab.yaml, env: { TAB: all } }
 - extendedWaitUntil:
     visible: 接种 卡介苗 BCG
     timeout: 30000

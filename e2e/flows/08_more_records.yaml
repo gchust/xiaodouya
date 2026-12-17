@@ -5,6 +5,12 @@ appId: com.gchust.xiaodouya
 - extendedWaitUntil:
     visible: { id: today-screen }
     timeout: 30000
+# 吃药、洗澡只在“全部”里。
+- runFlow: { file: ../helpers/timeline-tab.yaml, env: { TAB: all } }
+# 切 tab 时页面会往下滚，快捷按钮要回到屏幕上再点。
+- scrollUntilVisible:
+    element: { id: action-more }
+    direction: UP
 # 吃药：维生素D 是默认值，点一下就记好
 - tapOn: { id: action-more }
 - tapOn: { id: more-med }

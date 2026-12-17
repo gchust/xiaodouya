@@ -5,6 +5,12 @@ appId: com.gchust.xiaodouya
 - extendedWaitUntil:
     visible: { id: today-screen }
     timeout: 30000
+# 喂奶、尿布、睡眠、体温都要在今天页的时间线上看：切到“全部”。
+- runFlow: { file: ../helpers/timeline-tab.yaml, env: { TAB: all } }
+# 切 tab 时页面会往下滚，快捷按钮要回到屏幕上再点。
+- scrollUntilVisible:
+    element: { id: action-feed }
+    direction: UP
 - tapOn: { id: action-feed }
 - assertVisible: 喂奶
 - takeScreenshot: .artifacts/e2e-02-feed-sheet

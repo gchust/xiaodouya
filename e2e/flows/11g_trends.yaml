@@ -8,6 +8,9 @@ appId: com.gchust.xiaodouya
 - extendedWaitUntil:
     visible: { id: today-screen }
     timeout: 30000
+# 下面要在时间线上等喂奶行，先切到喂奶 tab；不靠前面流程留下的 tab。
+# 放在开头：记完喂奶再往下滚去选，快捷按钮会滚出屏幕，接着记尿布就点不到。
+- runFlow: { file: ../helpers/timeline-tab.yaml, env: { TAB: feed } }
 
 # ─── 没有记录时：入口在“过去 24 小时”旁，页面是空状态 ──────
 - scrollUntilVisible:

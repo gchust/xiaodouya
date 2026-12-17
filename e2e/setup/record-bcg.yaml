@@ -15,6 +15,8 @@ appId: com.gchust.xiaodouya
 - extendedWaitUntil:
     notVisible: { id: vaccine-save }
     timeout: 10000
+# 疫苗只在时间线的“全部”里；之后的流程用到时间线都会自己再选 tab。
+- runFlow: { file: ../helpers/timeline-tab.yaml, env: { TAB: all } }
 - extendedWaitUntil:
     visible: 接种 卡介苗 BCG
     timeout: 30000

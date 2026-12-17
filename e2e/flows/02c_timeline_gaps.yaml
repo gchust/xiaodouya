@@ -1,6 +1,8 @@
 # 时间线两行之间写间隔：今天页、全部记录页都有，搜索时不写。
-# 放在 02b 后面：这一组这时今天还没有别的记录，两条尿布在时间线上挨着。
-# 两次保存之间可能跨过一分钟，所以间隔认 15 或 16 分钟。测试用的记录最后删掉。
+# 今天页的时间线分喂奶 / 尿布 / 睡眠 / 全部几栏：间隔只算同一栏里挨着的两行，“全部”还是不分种类挨着就算；
+# 选了哪一栏记在手机上，杀掉 App 再打开还是那一栏。
+# 放在 02b 后面：02b 的记录都删掉了，这一组这时今天只有这里记的一次喂奶（1 小时前）和两条尿布。
+# 两次保存之间可能跨过一分钟，所以尿布之间认 15 或 16 分钟，尿尿和喂奶之间认 45 到 47 分钟。测试用的记录最后删掉。
 appId: com.gchust.xiaodouya
 ---
 - launchApp
@@ -8,23 +10,73 @@ appId: com.gchust.xiaodouya
     visible: { id: today-screen }
     timeout: 30000
 
+- tapOn: { id: action-feed }
+- tapOn: { id: feed-method-bottle }
+- tapOn: { id: offset-60 }
+- tapOn: { id: ml-chip-120 }
+- tapOn: { id: feed-save }
+# 时间线现在选的是哪一栏不一定，等摘要而不是等那一行。
+- extendedWaitUntil:
+    visible:
+      id: summary
+      text: "喂奶 1 次.*"
+    timeout: 15000
 - tapOn: { id: action-diaper }
 - tapOn: { id: offset-15 }
 - tapOn: { id: diaper-wee }
+# 同上，尿布那一行这时可能在别的栏里看不见，提示条的整句也不等于行标题。
 - extendedWaitUntil:
-    visible: 换尿布 · 尿尿
+    visible:
+      id: summary
+      text: ".*尿布 1　.*"
     timeout: 15000
 - tapOn: { id: action-diaper }
 - tapOn: { id: diaper-poo }
 - extendedWaitUntil:
-    visible: 换尿布 · 便便
+    visible:
+      id: summary
+      text: ".*尿布 2　.*"
     timeout: 15000
 
-# ─── 今天页 ───────────────────────────────────────
+# ─── 今天页 · 全部：不分种类，挨着的两行之间都写 ───────
+- runFlow: { file: ../helpers/timeline-tab.yaml, env: { TAB: all } }
 - assertVisible:
     id: timeline-gap
 - assertVisible: "1[56]分钟"
+- assertVisible: "4[5-7]分钟"
+- assertVisible: 喂奶 120ml
 - takeScreenshot: .artifacts/e2e-02c-today-gap
+
+# ─── 尿布：只有两条尿布，间隔还在，喂奶那一行和它前面的间隔都不见了 ──
+- runFlow: { file: ../helpers/timeline-tab.yaml, env: { TAB: diaper } }
+- assertVisible: "1[56]分钟"
+- assertNotVisible: "4[5-7]分钟"
+# 这时的提示是刚记的便便，写不出“喂奶 120ml”，看不见就说明那一行真的不在。
+- assertNotVisible: 喂奶 120ml
+- takeScreenshot: .artifacts/e2e-02c-today-diaper
+
+# ─── 喂奶：只剩一行喂奶，没有间隔 ───────────────────
+- runFlow: { file: ../helpers/timeline-tab.yaml, env: { TAB: feed } }
+- assertVisible: 喂奶 120ml
+# 提示是便便那条，尿尿只会出现在时间线上。
+- assertNotVisible: 换尿布 · 尿尿
+- assertNotVisible: { id: timeline-gap }
+- takeScreenshot: .artifacts/e2e-02c-today-feed
+
+# ─── 选的栏记在手机上：杀掉再打开还是尿布 ─────────────
+- runFlow: { file: ../helpers/timeline-tab.yaml, env: { TAB: diaper } }
+- stopApp
+- launchApp
+- extendedWaitUntil:
+    visible: { id: today-screen }
+    timeout: 30000
+# 只滚过去不点，点了就测不出是不是记住了。
+- scrollUntilVisible:
+    element: { id: timeline-tab-diaper }
+    centerElement: true
+- assertVisible: { id: timeline-tab-diaper, selected: true }
+- assertVisible: "1[56]分钟"
+- assertNotVisible: 喂奶 120ml
 
 # ─── 全部记录页：同一天里也写，搜索结果之间不写 ───────
 - scrollUntilVisible:
@@ -52,9 +104,11 @@ appId: com.gchust.xiaodouya
     timeout: 10000
 
 # ─── 删掉测试用的记录 ───────────────────────────────
+# 刚才滚到了下面，先往上回到那一排栏，再选尿布（帮手流程只往下滚）。
 - scrollUntilVisible:
-    element: 换尿布 · 便便
+    element: { id: timeline-tab-diaper }
     direction: UP
+- runFlow: { file: ../helpers/timeline-tab.yaml, env: { TAB: diaper } }
 - tapOn: 换尿布 · 便便
 - tapOn: { id: event-delete }
 - tapOn: { id: delete-sheet-confirm }
@@ -67,4 +121,22 @@ appId: com.gchust.xiaodouya
 - extendedWaitUntil:
     notVisible: 换尿布 · 尿尿
     timeout: 15000
+# 还有喂奶记录，尿布这一栏空了要说清楚是这一栏没有。
+- assertVisible:
+    id: timeline-empty
+    text: 过去 24 小时没有换尿布记录
+# 最后选回喂奶，和新装时一样；后面的流程仍然要自己选。
+- runFlow: { file: ../helpers/timeline-tab.yaml, env: { TAB: feed } }
+- extendedWaitUntil:
+    notVisible: { id: toast }
+    timeout: 15000
+- tapOn: 喂奶 120ml
+- tapOn: { id: event-delete }
+- tapOn: { id: delete-sheet-confirm }
+- extendedWaitUntil:
+    notVisible: 喂奶 120ml
+    timeout: 15000
 - assertNotVisible: { id: timeline-gap }
+- assertVisible:
+    id: last-feed
+    text: 还没有喂奶记录，点这里记第一次
