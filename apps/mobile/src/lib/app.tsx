@@ -29,10 +29,17 @@ import {
 } from 'react';
 import { AppState } from 'react-native';
 import { WidgetRefreshNative } from '../../modules/widget-refresh';
+import { cancelPendingSync, schedulePendingSync } from '../data/pendingSync';
 import { getCoreServices } from '../data/services';
 import type { SqliteDb } from '../data/sqlite';
 import type { RecordStore, Snapshot } from '../data/store';
-import type { SyncEngine, SyncEvents, SyncStatus } from '../data/syncEngine';
+import type {
+  SyncEngine,
+  SyncEvents,
+  SyncOutcome,
+  SyncState,
+  SyncStatus,
+} from '../data/syncEngine';
 import type { UploadQueue } from '../data/uploadQueue';
 import { useFeedback } from '../ui/overlays';
 import { clearWidgetAvatars } from '../widgets/avatarCache';
@@ -90,6 +97,10 @@ export interface AppApi {
   refreshMe(): Promise<void>;
   updatePrefs(patch: Partial<Prefs>): Promise<void>;
   syncNow(): Promise<void>;
+  /** 用户要同步（点同步状态、下拉刷新）：卡住的请求放弃重发，不等退避。返回这一次成没成功。 */
+  retrySync(): Promise<SyncOutcome>;
+  /** 引擎现在的同步状态。不订阅：要随状态重画的用 `useSyncState`。 */
+  syncState(): SyncState;
   /** 新建或修改记录。id 省略时生成新记录。 */
   write<C extends Collection>(collection: C, data: CollectionData[C], id?: string): Promise<string>;
   remove(id: string): Promise<void>;
@@ -107,10 +118,16 @@ export function useApp(): AppApi {
  * 同步状态单独放一个 context：每记一条都会 idle → syncing → idle 走一遍，
  * 放在 useApp 里的话，所有用到 useApp 的页面每次都要跟着重画（issue #111）。
  */
-const SyncStatusContext = createContext<SyncStatus>('idle');
+const initialSyncState: SyncState = { status: 'idle', problem: null, lastSuccessAt: null };
+const SyncStateContext = createContext<SyncState>(initialSyncState);
 
 export function useSyncStatus(): SyncStatus {
-  return useContext(SyncStatusContext);
+  return useContext(SyncStateContext).status;
+}
+
+/** 状态、没同步上的原因和最后一次成功的时间。 */
+export function useSyncState(): SyncState {
+  return useContext(SyncStateContext);
 }
 
 /** 整份快照：任何一条记录变了都会重画。只用到其中几项的页面用 `useRecordsOf`。 */
@@ -173,7 +190,7 @@ export function AppProvider({ children, fallback }: { children: ReactNode; fallb
   const [services, setServices] = useState<Services | null>(null);
   const [me, setMeState] = useState<MeResponse | null>(null);
   const [serverUrl, setServerUrl] = useState(DEFAULT_API_URL);
-  const [syncStatus, setSyncStatus] = useState<SyncStatus>('idle');
+  const [syncState, setSyncState] = useState<SyncState>(initialSyncState);
   const [booted, setBooted] = useState(false);
   const [hasSynced, setHasSynced] = useState(false);
   const [verifySkippedBy, setVerifySkippedBy] = useState<string | null>(null);
@@ -193,7 +210,7 @@ export function AppProvider({ children, fallback }: { children: ReactNode; fallb
       // 活得比界面长：从最近任务划掉后界面卸载了，上传还在继续，再打开时要接上同一个队列。
       const uploads = getUploadRuntime(db, api).queue;
       Object.assign(syncEvents, {
-        onStatus: setSyncStatus,
+        onStatus: setSyncState,
         onRemote: (records: ServerRecord[]) => {
           const summary = summarizeRemote(records, {
             selfId: meRef.current?.user.id,
@@ -215,6 +232,8 @@ export function AppProvider({ children, fallback }: { children: ReactNode; fallb
           scheduleWidgetRefresh();
         },
       } satisfies SyncEvents);
+      // 引擎全进程一份，界面重新挂载时它可能已经在“没连上”了，而它只在状态变了时才通知。
+      setSyncState(engine.getState());
       const [token, savedServer, savedMe, skippedBy] = await Promise.all([
         SecureStore.getItemAsync(TOKEN_KEY),
         SecureStore.getItemAsync(SERVER_KEY),
@@ -273,6 +292,8 @@ export function AppProvider({ children, fallback }: { children: ReactNode; fallb
 
   // 主动退出和删除账号：清除一切。
   const clearSession = useCallback(async () => {
+    // 排着的后台补传不能在退出后带着旧的登录信息再同步一次。
+    cancelPendingSync();
     stopServices();
     await SecureStore.deleteItemAsync(TOKEN_KEY);
     await SecureStore.deleteItemAsync(ME_KEY);
@@ -328,7 +349,10 @@ export function AppProvider({ children, fallback }: { children: ReactNode; fallb
       engine.setOnline(online);
     });
     const appSub = AppState.addEventListener('change', (state) => {
-      if (state === 'active') void engine.syncNow();
+      // 回到前台：卡住的请求和长轮询都重来，不接在原来的后面。
+      if (state === 'active') void engine.retryNow();
+      // 退到后台后 JS 定时器不走，引擎自己的重试等不到：还有没传的就交给 WorkManager。
+      if (state === 'background') schedulePendingSync(services.store);
     });
     return () => {
       engine.stop();
@@ -494,6 +518,8 @@ export function AppProvider({ children, fallback }: { children: ReactNode; fallb
         }
       },
       syncNow: () => engine.syncNow(),
+      retrySync: () => engine.retryNow(),
+      syncState: () => engine.getState(),
       async write(collection, data, id) {
         clearWidgetFeedback();
         const recordId = id ?? Crypto.randomUUID();
@@ -540,9 +566,9 @@ export function AppProvider({ children, fallback }: { children: ReactNode; fallb
   // 导航状态在容器里，重新挂载后还在原来的页面。
   return (
     <AppContext.Provider value={app}>
-      <SyncStatusContext.Provider value={syncStatus}>
+      <SyncStateContext.Provider value={syncState}>
         <Fragment key={`${locale}:${clock}:${theme.key}`}>{children}</Fragment>
-      </SyncStatusContext.Provider>
+      </SyncStateContext.Provider>
     </AppContext.Provider>
   );
 }

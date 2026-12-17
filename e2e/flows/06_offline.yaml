@@ -1,4 +1,6 @@
 # 半夜没网也能记：断网写入立即可见，恢复后自动同步。
+# 没传上去的要如实说只在这台手机上（2026-12-17：保存后写着“已同步给妈妈”，其实没传上去，
+# 家人那边一直看不到），点同步状态能马上再试并告诉结果。
 appId: com.gchust.xiaodouya
 ---
 - launchApp
@@ -18,16 +20,27 @@ appId: com.gchust.xiaodouya
 - assertVisible: 喂奶 60ml
 - extendedWaitUntil:
     visible:
-      text: 离线中.*
+      text: 没有网络 · 1 条只在这台手机上.*
     timeout: 30000
+- assertVisible: { id: event-unsynced }
 - takeScreenshot: .artifacts/e2e-06-offline
 - killApp
 - launchApp
 - extendedWaitUntil:
     visible: 喂奶 60ml
     timeout: 30000
+- extendedWaitUntil:
+    visible: { id: sync-now }
+    timeout: 30000
+- tapOn: { id: sync-now }
+- extendedWaitUntil:
+    visible:
+      text: 还是没连上.*
+    timeout: 60000
+- takeScreenshot: .artifacts/e2e-06-retry-offline
 - setAirplaneMode: disabled
 - extendedWaitUntil:
     notVisible: { id: sync-status }
     timeout: 90000
+- assertNotVisible: { id: event-unsynced }
 - takeScreenshot: .artifacts/e2e-06-back-online

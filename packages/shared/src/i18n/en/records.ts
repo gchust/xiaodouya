@@ -1,7 +1,8 @@
 import type { Catalog } from '../zh';
 
 export const records: Catalog['records'] = {
-  syncedTo: (name) => ` · Synced to ${name}`,
+  unsynced: 'Only on this phone',
+  unsyncedA11y: (title) => `${title}, only on this phone`,
   saved: 'Saved',
   logged: 'Logged',
   noteOptional: 'Note (optional)',

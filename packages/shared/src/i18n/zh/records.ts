@@ -1,7 +1,8 @@
 type Text = string | number;
 
 export const records = {
-  syncedTo: (name: Text) => ` · 已同步给${name}`,
+  unsynced: '只在这台手机上',
+  unsyncedA11y: (title: Text) => `${title}，只在这台手机上`,
   saved: '已保存',
   logged: '已记录',
   noteOptional: '备注（可选）',

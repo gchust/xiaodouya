@@ -198,8 +198,9 @@ export class Api {
   removeMember(userId: string) {
     return this.request('DELETE', `/v1/family/members/${userId}`);
   }
-  sync(body: SyncRequest) {
-    return this.request<SyncResponse>('POST', '/v1/sync', body);
+  /** 时限由同步引擎管（`SyncEngine.request`），到点用 signal 取消。 */
+  sync(body: SyncRequest, signal?: AbortSignal) {
+    return this.request<SyncResponse>('POST', '/v1/sync', body, signal);
   }
   syncWait(cursor: number, signal: AbortSignal) {
     return this.request<{ changed: boolean }>(

@@ -54,3 +54,21 @@ appId: com.gchust.xiaodouya
       text: 玥㐂的第.*
     timeout: 40000
 - takeScreenshot: .artifacts/e2e-05-rare-name
+# 保存后不说“已同步给妈妈”：这时只写进了这台手机，可能传不上去（F-198）。
+# 重开一次 App，成员列表才带上刚加入的妈妈（原来家里只有一个家人时才加这句）。
+- killApp
+- launchApp
+- extendedWaitUntil:
+    visible: { id: action-feed }
+    timeout: 30000
+- tapOn: { id: action-feed }
+- tapOn: { id: ml-chip-60 }
+- tapOn: { id: feed-save }
+- extendedWaitUntil:
+    visible:
+      text: 已记录 · 喂奶 60ml.*
+    timeout: 10000
+- assertNotVisible:
+    text: .*已同步给.*
+- takeScreenshot: .artifacts/e2e-05-saved-toast
+- tapOn: { id: toast-undo }

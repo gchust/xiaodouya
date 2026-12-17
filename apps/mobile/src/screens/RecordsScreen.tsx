@@ -178,6 +178,7 @@ export function RecordsScreen() {
               now={now}
               units={units}
               terms={terms}
+              dirty={item.dirty}
               // 同一天里才写（每天是一段）。筛选类型时就是同类记录的间隔；搜索结果之间
               // 隔着没搜到的记录，写了会被当成两次之间什么也没发生，所以不写。
               gapMinutes={searching ? undefined : timelineGapBelow(section.data, index)}
