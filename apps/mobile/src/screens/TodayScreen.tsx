@@ -25,6 +25,8 @@ import {
   summarize24h,
   summaryText,
   TAP_HOLD_MS,
+  TIMELINE_TABS,
+  type TimelineTab,
   t,
   timelineEntries,
   timelineGapBelow,
@@ -61,6 +63,7 @@ import { quickActionColumns } from '../lib/fontScale';
 import { pickFromLibrary } from '../lib/media';
 import { MediaImage } from '../lib/mediaViews';
 import { useTabScrollRef } from '../lib/tabScroll';
+import { setTimelineTab, useTimelineTab } from '../lib/timelineTabPref';
 import { useWakeUp } from '../lib/wake';
 import { BabySwitcherSheet } from '../sheets/babySheets';
 import {
@@ -74,7 +77,7 @@ import { ShareDaySheet, useCanShare } from '../sheets/shareSheets';
 import { colors, fonts, spacing, themedStyles } from '../theme';
 import { NotificationPrompt } from '../ui/NotificationPrompt';
 import { useFeedback, useSheet } from '../ui/overlays';
-import { Card, Dot, Mono, Muted, PressScale, Stripes } from '../ui/primitives';
+import { Card, Chip, Dot, Mono, Muted, PressScale, Stripes } from '../ui/primitives';
 import { Highlighted } from '../ui/Search';
 import { SyncingPlaceholder } from '../ui/SyncingPlaceholder';
 import { Text } from '../ui/Text';
@@ -120,6 +123,7 @@ export function TodayScreen() {
   });
 
   const wakeUp = useWakeUp();
+  const timelineTab = useTimelineTab();
 
   if (!baby) return <SyncingPlaceholder />;
   const birthAt = baby.data.birthAt;
@@ -133,7 +137,9 @@ export function TodayScreen() {
   const sleeping = activeSleep(data);
   const summary = summarize24h(data, now);
   const insight = todayInsight(data, birthAt, now);
-  const recent = timelineEntries(events, now);
+  const recent = timelineEntries(events, now, timelineTab);
+  const anyRecent =
+    timelineTab === 'all' ? recent.length > 0 : timelineEntries(events, now).length > 0;
   const vaccine = dueVaccine(
     vaccineStatuses(planSchedule(region, birthAt, vaccinePlans, data), birthAt, data, now),
   );
@@ -403,10 +409,28 @@ export function TodayScreen() {
           {summaryText(summary, units)}
         </Muted>
       </View>
+      {/* 间隔只在同一种记录之间才有意义，所以分开看；选哪个记在这台手机上，见 timelineTabPref.ts。 */}
+      <View style={s.tabs}>
+        {TIMELINE_TABS.map((key) => (
+          <Chip
+            key={key}
+            testID={`timeline-tab-${key}`}
+            label={timelineTabLabel(key)}
+            // 不能只读“喂奶”：上面的快捷按钮也叫这个，读屏和语音控制分不出哪个是记一次、哪个是换栏。
+            accessibilityLabel={t().today.timelineTabA11y(timelineTabLabel(key))}
+            selected={timelineTab === key}
+            onPress={() => setTimelineTab(key)}
+            // 胶囊默认的底色和这一页的背景相同，看起来像一排普通文字（和全部记录页一样）。
+            style={timelineTab === key ? null : s.tabOff}
+          />
+        ))}
+      </View>
       <View style={s.list}>
         {recent.length === 0 ? (
           <View style={{ paddingVertical: 20 }}>
-            <Muted style={{ fontSize: 13, lineHeight: 20 }}>{t().today.emptyTimeline}</Muted>
+            <Muted style={{ fontSize: 13, lineHeight: 20 }} testID="timeline-empty">
+              {anyRecent ? emptyTabText(timelineTab) : t().today.emptyTimeline}
+            </Muted>
           </View>
         ) : (
           recent.map((entry, i) => (
@@ -600,6 +624,18 @@ function SyncLine() {
 
 const noTerms: readonly string[] = [];
 
+function timelineTabLabel(tab: TimelineTab): string {
+  if (tab === 'all') return t().today.filterAll;
+  return t().today[tab];
+}
+
+function emptyTabText(tab: TimelineTab): string {
+  if (tab === 'feed') return t().today.emptyFeedTab;
+  if (tab === 'diaper') return t().today.emptyDiaperTab;
+  if (tab === 'sleep') return t().today.emptySleepTab;
+  return t().today.emptyTimeline;
+}
+
 export function TimelineRow({
   id,
   event,
@@ -765,6 +801,14 @@ const s = themedStyles(() => ({
   summary: { flexShrink: 0, maxWidth: '100%', marginLeft: 'auto', textAlign: 'right' },
   listTitle: { fontFamily: fonts.serifBold, fontSize: 15, color: colors.ink },
   listTitleRow: { flexDirection: 'row', alignItems: 'baseline', gap: 10 },
+  tabs: {
+    marginTop: 10,
+    marginHorizontal: spacing.page,
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+  },
+  tabOff: { backgroundColor: colors.card },
   list: { marginTop: 6, marginHorizontal: spacing.page },
   listFooter: {
     marginTop: 14,

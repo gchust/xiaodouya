@@ -7,6 +7,8 @@ appId: com.gchust.xiaodouya
 - extendedWaitUntil:
     visible: { id: today-screen }
     timeout: 30000
+# 亲喂那一行只在时间线的喂奶、全部两栏里；下面“看不见亲喂中”要在它本该出现的栏里看才算数。
+- runFlow: { file: ../helpers/timeline-tab.yaml, env: { TAB: feed } }
 
 # ─── 开始：默认是瓶喂，切到亲喂，点左侧 ──────────────
 - tapOn: { id: action-feed }
@@ -141,6 +143,8 @@ appId: com.gchust.xiaodouya
 - extendedWaitUntil:
     notVisible: { id: toast }
     timeout: 15000
+# 重新打开后页面回到顶部，栏下面多了一排胶囊，滚到那里让这一行露全。
+- runFlow: { file: ../helpers/timeline-tab.yaml, env: { TAB: feed } }
 - tapOn:
     text: "亲喂 左 \\d+ 分 · 右 \\d+ 分"
 - assertVisible: { id: event-detail }

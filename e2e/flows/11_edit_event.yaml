@@ -14,6 +14,8 @@ appId: com.gchust.xiaodouya
 - extendedWaitUntil:
     notVisible: { id: feed-save }
     timeout: 10000
+# 这条流程只碰喂奶行，切到喂奶 tab；不靠前面流程留下的 tab。
+- runFlow: { file: ../helpers/timeline-tab.yaml, env: { TAB: feed } }
 # 时间线要等“今天”页的时钟走到记录之后才显示，最多 15 秒。
 - extendedWaitUntil:
     visible: 喂奶 110ml

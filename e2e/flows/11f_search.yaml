@@ -24,6 +24,8 @@ appId: com.gchust.xiaodouya
 - extendedWaitUntil:
     notVisible: { id: med-save }
     timeout: 10000
+# 吃药只在“全部”tab 里出现。
+- runFlow: { file: ../helpers/timeline-tab.yaml, env: { TAB: all } }
 # 时间线要等“今天”页的时钟走到记录之后才显示，最多 15 秒。
 - extendedWaitUntil:
     visible: 吃药 · Tylenol 2.5 ml

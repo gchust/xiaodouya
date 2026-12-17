@@ -8,6 +8,12 @@ appId: com.gchust.xiaodouya
     timeout: 30000
 - assertVisible:
     text: Sprout的第.*
+# 后面要看喂奶那一行（Bean 有、Sprout 没有），时间线切到“喂奶”。选的 tab 跟着手机，不跟宝宝。
+- runFlow: { file: ../helpers/timeline-tab.yaml, env: { TAB: feed } }
+# 再回到顶上：之后回今天页时要看标题和喂奶卡片。
+- scrollUntilVisible:
+    element: { id: baby-avatar }
+    direction: UP
 # 只有一个宝宝时没有切换器，点头像还是看头像、换头像（流程 14a 测）。
 - tapOn: { id: tab-info }
 - extendedWaitUntil:

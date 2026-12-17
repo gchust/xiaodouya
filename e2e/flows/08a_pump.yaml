@@ -6,6 +6,12 @@ appId: com.gchust.xiaodouya
 - extendedWaitUntil:
     visible: { id: today-screen }
     timeout: 30000
+# 吸奶不算喂奶，只在“全部”里。
+- runFlow: { file: ../helpers/timeline-tab.yaml, env: { TAB: all } }
+# 切 tab 时页面会往下滚，快捷按钮要回到屏幕上再点。
+- scrollUntilVisible:
+    element: { id: action-more }
+    direction: UP
 # 摘要第一段是喂奶（`喂奶 N 次 · …`），后面用全角空格隔开尿布和睡眠。
 - copyTextFrom: { id: summary }
 - evalScript: ${output.feedsBefore = maestro.copiedText.split('　')[0]}

@@ -10,6 +10,12 @@ appId: com.gchust.xiaodouya
 - assertVisible:
     id: summary
     text: 喂奶 0 次.*尿布 0　.*
+# 睡眠、尿布、喂奶都要数，最后也都要点开删：时间线切到“全部”。
+- runFlow: { file: ../helpers/timeline-tab.yaml, env: { TAB: all } }
+# 切 tab 时页面会往下滚，快捷按钮要回到屏幕上再点。
+- scrollUntilVisible:
+    element: { id: action-sleep }
+    direction: UP
 
 # ─── 睡眠：连点两下，还在睡 ─────────────────────────
 - tapOn:

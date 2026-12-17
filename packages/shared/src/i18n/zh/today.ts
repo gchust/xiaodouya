@@ -30,6 +30,12 @@ export const today = {
   nutrition: '奶粉营养',
   past24h: '过去 24 小时',
   emptyTimeline: '这里会按时间列出每一次喂奶、换尿布和睡眠。点上面的按钮开始吧。',
+  /** 时间线选了某一种、过去 24 小时里没有这一种时。只说事实，不解读。 */
+  emptyFeedTab: '过去 24 小时没有喂奶记录',
+  emptyDiaperTab: '过去 24 小时没有换尿布记录',
+  emptySleepTab: '过去 24 小时没有睡眠记录',
+  /** 时间线上方的栏，读屏用；`label` 是 `喂奶`、`全部`。 */
+  timelineTabA11y: (label: Text) => `时间线显示：${label}`,
   /** 时间线两行之间的间隔，读屏用；`duration` 是 `3小时25分`。 */
   timelineGapA11y: (duration: Text) => `间隔 ${duration}`,
   viewAll: '查看全部记录',

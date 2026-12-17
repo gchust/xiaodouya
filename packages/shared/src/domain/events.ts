@@ -1,3 +1,4 @@
+import { z } from 'zod';
 import { type Locale, t, withLocale } from '../i18n';
 import type { EventData } from '../schemas';
 import { formatDuration } from './age';
@@ -161,18 +162,48 @@ export function summarizeDay(
 const TIMELINE_LIMIT = 8;
 
 /**
+ * 今天页时间线的 tab。间隔只在同一种记录之间才有意义（喂奶和睡眠之间隔了多久说明不了什么），
+ * 所以常用的三种各自一栏，`all` 保留原来混在一起的样子。
+ * 吸奶不进喂奶：它不算宝宝的喂奶次数，混进去又会写出喂奶和吸奶之间的间隔；它和体温、吃药等只在 `all` 里。
+ */
+export const TIMELINE_TABS = ['feed', 'diaper', 'sleep', 'all'] as const;
+export type TimelineTab = (typeof TIMELINE_TABS)[number];
+/** 最常看的是喂奶。 */
+export const DEFAULT_TIMELINE_TAB: TimelineTab = 'feed';
+
+const timelineTabFile = z.object({ tab: z.enum(TIMELINE_TABS) });
+
+/** 记在手机上的 tab 文件读不出来、或是以后版本才有的值，都回到默认。 */
+export function parseTimelineTab(raw: string | null | undefined): TimelineTab {
+  if (!raw) return DEFAULT_TIMELINE_TAB;
+  try {
+    const parsed = timelineTabFile.safeParse(JSON.parse(raw));
+    return parsed.success ? parsed.data.tab : DEFAULT_TIMELINE_TAB;
+  } catch {
+    return DEFAULT_TIMELINE_TAB;
+  }
+}
+
+export function serializeTimelineTab(tab: TimelineTab): string {
+  return JSON.stringify({ tab });
+}
+
+/**
  * 今天页的时间线，`entries` 按时间倒序。
  * 只放真的在过去 24 小时里的记录：这一栏只显示钟点，补记的旧记录混进来会被看成今天的。
  * 跨过窗口起点的睡眠算在摘要里，没结束的睡眠要能点开改，所以也放进来。
+ * 类型要在取 8 条之前筛：否则尿布记得多时，喂奶 tab 会被挤得只剩几条。
  */
 export function timelineEntries<E extends { data: EventData }>(
   entries: readonly E[],
   now: number,
+  tab: TimelineTab = 'all',
 ): E[] {
   const start = now - 86_400_000;
   return entries
     .filter(({ data }) => {
       if (data.type === 'growth' || data.at > now) return false;
+      if (tab !== 'all' && data.type !== tab) return false;
       if (data.at > start) return true;
       return data.type === 'sleep' && (data.endAt === undefined || data.endAt > start);
     })

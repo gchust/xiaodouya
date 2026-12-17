@@ -16,6 +16,8 @@ appId: com.gchust.xiaodouya
 - extendedWaitUntil:
     notVisible: { id: feed-save }
     timeout: 10000
+# 只看喂奶行，切到喂奶 tab；不靠前面流程留下的 tab。
+- runFlow: { file: ../helpers/timeline-tab.yaml, env: { TAB: feed } }
 - extendedWaitUntil:
     visible: 喂奶 70ml
     timeout: 30000
@@ -80,9 +82,16 @@ appId: com.gchust.xiaodouya
 - extendedWaitUntil:
     visible: { id: today-screen }
     timeout: 60000
+# tab 记在手机上、退出不清，这里还是明确选一次喂奶，下面两条断言才都看的是喂奶行。
+- runFlow: { file: ../helpers/timeline-tab.yaml, env: { TAB: feed } }
 - extendedWaitUntil:
     visible: 喂奶 70ml
     timeout: 40000
+# 选 tab 时页面往下滚了，标题可能出了屏幕。
+- scrollUntilVisible:
+    element:
+      text: Sprout2的第.*
+    direction: UP
 - assertVisible:
     text: Sprout2的第.*
 # 流程 11 删掉的记录不能回来

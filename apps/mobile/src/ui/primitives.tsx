@@ -218,6 +218,7 @@ export function Chip({
   testID,
   mono,
   style,
+  accessibilityLabel,
 }: {
   label: string;
   selected: boolean;
@@ -225,12 +226,14 @@ export function Chip({
   testID?: string;
   mono?: boolean;
   style?: StyleProp<ViewStyle>;
+  /** 同一屏上有同名的按钮时，读屏要读的另一种说法。 */
+  accessibilityLabel?: string;
 }) {
   return (
     <Pressable
       testID={testID}
       accessibilityRole="button"
-      accessibilityLabel={label}
+      accessibilityLabel={accessibilityLabel ?? label}
       accessibilityState={{ selected }}
       // 胶囊看起来只有 30 高；相邻胶囊间隔 8，左右只能各扩 4。
       hitSlop={{ top: 7, bottom: 7, left: 4, right: 4 }}

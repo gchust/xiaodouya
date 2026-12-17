@@ -1,0 +1,9 @@
+# 今天页时间线切到某个 tab（喂奶 feed / 尿布 diaper / 睡眠 sleep / 全部 all）。
+# 选的 tab 记在手机上，同一组里上一条流程选过什么会留下来，所以碰今天页时间线的流程都先明确选一次。
+# 用法：- runFlow: { file: ../helpers/timeline-tab.yaml, env: { TAB: diaper } }
+appId: com.gchust.xiaodouya
+---
+- scrollUntilVisible:
+    element: { id: "timeline-tab-${TAB}" }
+    centerElement: true
+- tapOn: { id: "timeline-tab-${TAB}" }
