@@ -227,6 +227,36 @@ describe('手动同步（点状态行、下拉刷新、回到前台）', () => {
     }
   });
 
+  // 模拟器上断网时点“立即同步”，过了一分钟还没有结果：点的时候刚好有一轮自动重试在传，
+  // 原来等它失败后再排一轮，两个时限（各 40 多秒）之后才说“还是没连上”。
+  it('点的时候正好有一轮刚发出去：等这一轮的结果，不在后面再排一轮', async () => {
+    vi.useFakeTimers();
+    try {
+      const server = new Server();
+      const a = device(server);
+      await a.engine.start();
+      server.hang = true;
+      await a.store.write('event', randomUUID(), feed());
+      void a.engine.syncNow();
+      // 45 秒放弃，2 秒后自动重试，再过 1 秒用户点了。
+      await vi.advanceTimersByTimeAsync(48_000);
+      const sent = server.requests.length;
+      let outcome: string | null = null;
+      void a.engine.retryNow().then((o) => {
+        outcome = o;
+      });
+      // 自动重试那一轮在 47 + 45 = 92 秒放弃：之前不能拿第一轮的旧结果交差。
+      await vi.advanceTimersByTimeAsync(40_000);
+      expect(outcome).toBeNull();
+      await vi.advanceTimersByTimeAsync(5_000);
+      expect(outcome).toBe('failed');
+      expect(server.requests.length).toBe(sent);
+      a.engine.stop();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('系统说没网时也试一次：网络状态可能是旧的', async () => {
     const server = new Server();
     const a = device(server);

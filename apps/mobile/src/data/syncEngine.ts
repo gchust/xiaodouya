@@ -247,9 +247,17 @@ export class SyncEngine {
     if (this.retryTimer) this.scheduler.clearTimeout(this.retryTimer);
     this.retryTimer = null;
     this.retryMs = MIN_RETRY_MS;
-    this.force = true;
     const inflight = this.inflight;
-    if (inflight && Date.now() - inflight.startedAt >= STALE_REQUEST_MS) inflight.abort(true);
+    const stale = inflight !== null && Date.now() - inflight.startedAt >= STALE_REQUEST_MS;
+    if (stale) inflight.abort(true);
+    if (!this.stopped) this.startLiveLoop();
+    // 正在传的请求还新：这一轮已经带上了所有没传的，它的结果就是答案。再排一轮的话，没连上时
+    // 要多等一个时限才说结果（模拟器上点了一分多钟没反应）。放弃了卡住的请求才要重来一轮。
+    if (inflight !== null && !stale && this.running) {
+      await this.running;
+      return this.outcome;
+    }
+    this.force = true;
     if (this.stopped) {
       // 后台任务：上一次后台同步可能还挂着，排一轮在它后面（上面已经放弃了卡住的请求）。
       if (this.running) {
@@ -259,7 +267,6 @@ export class SyncEngine {
         await this.syncOnce();
       }
     } else {
-      this.startLiveLoop();
       await this.run();
     }
     return this.outcome;
