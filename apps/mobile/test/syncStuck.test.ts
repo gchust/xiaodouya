@@ -298,7 +298,7 @@ describe('同步状态', () => {
   });
 });
 
-describe('代码审查补的（F-198）', () => {
+describe('代码审查补的（F-199）', () => {
   it('界面重新挂载时没网：重新开始后状态还是没网，不会显示成正常', async () => {
     const server = new Server();
     const a = device(server);

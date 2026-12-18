@@ -54,7 +54,7 @@ appId: com.gchust.xiaodouya
       text: 玥㐂的第.*
     timeout: 40000
 - takeScreenshot: .artifacts/e2e-05-rare-name
-# 保存后不说“已同步给妈妈”：这时只写进了这台手机，可能传不上去（F-198）。
+# 保存后不说“已同步给妈妈”：这时只写进了这台手机，可能传不上去（F-199）。
 # 重开一次 App，成员列表才带上刚加入的妈妈（原来家里只有一个家人时才加这句）。
 - killApp
 - launchApp
