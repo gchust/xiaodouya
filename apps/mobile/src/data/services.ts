@@ -1,6 +1,7 @@
 import * as SecureStore from 'expo-secure-store';
 import { Api } from '../lib/api';
 import { ME_KEY, TOKEN_KEY } from '../lib/storedSession';
+import { cancelPendingSync, schedulePendingSync } from './pendingSync';
 import { SqliteDb } from './sqlite';
 import { RecordStore } from './store';
 import { SyncEngine, type SyncEvents } from './syncEngine';
@@ -27,11 +28,17 @@ async function open(): Promise<CoreServices> {
   };
   const store = new RecordStore(db);
   await store.load();
-  const syncEvents: SyncEvents = {};
+  // 界面挂载后用 Object.assign 放自己的回调，不会动这一个：没有界面时（小工具、后台补传）也要排补传。
+  const syncEvents: SyncEvents = {
+    onRoundEnd: (outcome) => {
+      if (outcome === 'ok') cancelPendingSync(store);
+      else schedulePendingSync(store);
+    },
+  };
   const engine = new SyncEngine(
     store,
     db,
-    { sync: (r) => api.sync(r), wait: (c, s) => api.syncWait(c, s) },
+    { sync: (r, s) => api.sync(r, s), wait: (c, s) => api.syncWait(c, s) },
     syncEvents,
   );
   return { db, api, store, engine, syncEvents };

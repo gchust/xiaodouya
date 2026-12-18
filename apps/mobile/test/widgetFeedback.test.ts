@@ -43,6 +43,8 @@ vi.mock('react-native-android-widget', () => ({
     void widgetName;
   },
 }));
+// 后台补传要原生模块（modules/background-sync），这里不测它。
+vi.mock('../src/data/pendingSync', () => ({ schedulePendingSync: () => {} }));
 vi.mock('expo-crypto', () => ({ randomUUID: () => '00000000-0000-4000-8000-000000000000' }));
 vi.mock('../src/widgets/views', () => ({
   widgetNames: ['FeedWidget'],

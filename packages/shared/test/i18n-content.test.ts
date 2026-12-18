@@ -232,32 +232,45 @@ describe('中文的文案和原来一样', () => {
   });
 });
 
-describe('英文目录', () => {
-  /** 把函数也跑一遍：用假参数调用，看生成的文字里有没有混进中文。 */
-  function leaves(node: unknown, path: string, out: [string, string][]): void {
-    if (typeof node === 'string') out.push([path, node]);
-    else if (typeof node === 'function') {
-      const args = Array.from({ length: node.length }, () => 2);
-      let text: unknown;
-      try {
-        text = node(...args);
-      } catch {
-        // 参数类型不是数字的（日期、数组），单独在别的测试里覆盖。
-        return;
-      }
-      if (typeof text === 'string') out.push([path, text]);
-    } else if (Array.isArray(node)) {
-      for (const [i, v] of node.entries()) leaves(v, `${path}[${i}]`, out);
-    } else if (node && typeof node === 'object') {
-      for (const [key, value] of Object.entries(node)) leaves(value, `${path}.${key}`, out);
+/** 目录里的所有文字，函数也用假参数跑一遍。 */
+function leaves(node: unknown, path: string, out: [string, string][]): void {
+  if (typeof node === 'string') out.push([path, node]);
+  else if (typeof node === 'function') {
+    const args = Array.from({ length: node.length }, () => 2);
+    let text: unknown;
+    try {
+      text = node(...args);
+    } catch {
+      // 参数类型不是数字的（日期、数组），单独在别的测试里覆盖。
+      return;
     }
+    if (typeof text === 'string') out.push([path, text]);
+  } else if (Array.isArray(node)) {
+    for (const [i, v] of node.entries()) leaves(v, `${path}[${i}]`, out);
+  } else if (node && typeof node === 'object') {
+    for (const [key, value] of Object.entries(node)) leaves(value, `${path}.${key}`, out);
   }
+}
 
+describe('英文目录', () => {
   it('没有混进中文，语言名字除外', () => {
     const out: [string, string][] = [];
     leaves(messagesFor('en'), 'en', out);
     const offenders = out.filter(([path, text]) => CJK.test(text) && !path.endsWith('.languageZh'));
     expect(offenders).toEqual([]);
+  });
+});
+
+// 爸爸记了喂奶、Toast 写“已同步给妈妈”，其实只写进了本机，妈妈那边一直看不到（F-199）。
+// 保存时还不知道传没传上去，哪种语言都不能这么说；传没传上去由“今天”页的同步状态说。
+describe('保存时不说已经同步给家人', () => {
+  it('两种语言的文案里都没有“已同步给某人”', () => {
+    for (const locale of ['zh', 'en'] as const) {
+      const out: [string, string][] = [];
+      leaves(messagesFor(locale), locale, out);
+      const offenders = out.filter(([, text]) => /已同步给|synced to/i.test(text));
+      expect(offenders).toEqual([]);
+    }
   });
 });
 

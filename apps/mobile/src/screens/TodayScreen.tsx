@@ -17,13 +17,18 @@ import {
   formatDuration,
   formatHoursMinutes,
   formatMediaDuration,
+  formatMonthDay,
   formatVolume,
   guardTap,
   nextBreastSide,
   nutritionEntryText,
   planSchedule,
+  type SyncLine as SyncLineState,
   summarize24h,
   summaryText,
+  syncFailed,
+  syncLine,
+  syncLineTappable,
   TAP_HOLD_MS,
   TIMELINE_TABS,
   type TimelineTab,
@@ -56,7 +61,8 @@ import {
   withTiming,
 } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { useApp, useNow, useRecordsOf, useRegion, useSyncStatus, useUnits } from '../lib/app';
+import type { SyncOutcome, SyncState } from '../data/syncEngine';
+import { useApp, useNow, useRecordsOf, useRegion, useSyncState, useUnits } from '../lib/app';
 import { saveAvatar } from '../lib/avatar';
 import { localDayBounds } from '../lib/dates';
 import { quickActionColumns } from '../lib/fontScale';
@@ -222,7 +228,13 @@ export function TodayScreen() {
           progressBackgroundColor={colors.card}
           onRefresh={() => {
             setRefreshing(true);
-            void app.syncNow().finally(() => setRefreshing(false));
+            // 原来成没成功都一样收起，没连上时用户以为刷新过了、家人没记。
+            void app
+              .retrySync()
+              .then((outcome) => {
+                if (outcome !== 'ok') toast(syncFailedText(app.syncState()));
+              })
+              .finally(() => setRefreshing(false));
           }}
         />
       }
@@ -440,6 +452,7 @@ export function TodayScreen() {
               event={entry.data}
               now={now}
               units={units}
+              dirty={entry.dirty}
               gapMinutes={timelineGapBelow(recent, i)}
               onPress={() =>
                 sheet.open(describeEvent(entry.data, now, units), () => (
@@ -595,29 +608,107 @@ function SleepAction({
   );
 }
 
+/** 上次同步成功的时间：今天的只写钟点，更早的带上日期。 */
+function lastSyncText(at: number, now: number): string {
+  return new Date(at).toDateString() === new Date(now).toDateString()
+    ? formatClock(at)
+    : `${formatMonthDay(at)} ${formatClock(at)}`;
+}
+
+function syncLineText(line: SyncLineState, now: number): string {
+  const text = t().today;
+  switch (line.kind) {
+    case 'syncing':
+      return text.syncing(line.count);
+    case 'waitingForSpace':
+      return text.waitingForSpace(line.count);
+    case 'localOnly':
+      return line.reason === 'noNetwork'
+        ? text.localOnlyNoNetwork(line.count)
+        : line.reason === 'server'
+          ? text.localOnlyServer(line.count)
+          : line.reason === 'upgrade'
+            ? text.localOnlyUpgrade(line.count)
+            : text.localOnlyNetwork(line.count);
+    case 'notUpdated': {
+      if (line.reason === 'noNetwork') return text.offline;
+      if (line.reason === 'upgrade') return text.notUpdatedUpgrade;
+      const at = line.lastSuccessAt;
+      if (line.reason === 'server') {
+        return at ? text.notUpdatedServer(lastSyncText(at, now)) : text.notUpdatedServerNever;
+      }
+      return at ? text.notUpdatedNetwork(lastSyncText(at, now)) : text.notUpdatedNetworkNever;
+    }
+  }
+}
+
 /**
  * 自己订阅同步状态和待上传条数：每记一条它们都会变好几次（syncing、idle、上传确认），
  * 放在页面里的话整个“今天”要跟着重算一遍全部记录（issue #111）。
+ * 没连上时整行能点，点了马上同步一次并说结果：原来只能下拉刷新，而下拉刷新成没成功看起来一样。
  */
 function SyncLine() {
-  const syncStatus = useSyncStatus();
+  const { retrySync, syncState } = useApp();
+  const { toast } = useFeedback();
+  const state = useSyncState();
   const pendingCount = useRecordsOf('pendingCount');
   const waitingCount = useRecordsOf('waitingCount');
-  const line =
-    syncStatus === 'offline'
-      ? pendingCount > 0
-        ? t().today.offlinePending(pendingCount)
-        : t().today.offline
-      : pendingCount > waitingCount
-        ? t().today.syncing(pendingCount - waitingCount)
-        : waitingCount > 0
-          ? // 没在传：说“正在同步”的话，这一行会一直挂着，像是卡住了。
-            t().today.waitingForSpace(waitingCount)
-          : null;
+  const [busy, setBusy] = useState(false);
+  const line = syncLine({ ...state, pendingCount, waitingCount, userRetrying: busy });
   if (!line) return null;
+  const text = syncLineText(line, Date.now());
+  const color = line.kind === 'localOnly' ? colors.warnText : colors.accentText;
+  if (!syncLineTappable(line)) {
+    return (
+      <Muted testID="sync-status" style={[s.syncLine, { color }]}>
+        {text}
+      </Muted>
+    );
+  }
+  const onPress = () => {
+    if (busy) return;
+    setBusy(true);
+    void retrySync()
+      .then((outcome: SyncOutcome) =>
+        toast(outcome === 'ok' ? t().today.syncDone : syncFailedText(syncState())),
+      )
+      .finally(() => setBusy(false));
+  };
   return (
-    <Muted testID="sync-status" style={{ color: colors.accentText, fontSize: 11 }}>
-      {line}
+    <PressScale
+      testID="sync-now"
+      accessibilityLabel={t().today.syncNowA11y(text)}
+      accessibilityState={{ busy }}
+      hitSlop={SYNC_HIT_SLOP}
+      scaleTo={0.98}
+      onPress={onPress}
+    >
+      <Muted testID="sync-status" style={[s.syncLine, { color }]}>
+        {text}
+        <Text style={s.syncAction}>{` · ${t().today.syncNow}`}</Text>
+      </Muted>
+    </PressScale>
+  );
+}
+
+const SYNC_HIT_SLOP = { top: 10, bottom: 10, left: 0, right: 0 };
+
+/** 没连上时的 Toast。要更新 App 时说要更新，再等也传不上去。 */
+function syncFailedText(state: SyncState): string {
+  return state.problem === 'upgrade' ? t().today.notUpdatedUpgrade : t().today.syncFailed;
+}
+
+/**
+ * 没传上去的记录在时间线上标一下。只有这几行订阅同步状态（issue #111）；只在失败过、还没成功时标，
+ * 和同步状态那一行一样：刚记的一条在开始同步前也是没传上去的，否则每记一条都会闪一下；
+ * 失败后自动重试时也照样标，不然每次重试都闪一下。
+ */
+function UnsyncedMark() {
+  const state = useSyncState();
+  if (!syncFailed(state)) return null;
+  return (
+    <Muted testID="event-unsynced" style={[s.unsynced]}>
+      {t().records.unsynced}
     </Muted>
   );
 }
@@ -644,12 +735,15 @@ export function TimelineRow({
   onPress,
   terms = noTerms,
   gapMinutes,
+  dirty = false,
 }: {
   id: string;
   event: EventData;
   now: number;
   units: Units;
   onPress: () => void;
+  /** 还没传上去：家人看不到，要标出来。 */
+  dirty?: boolean;
   /** 全部记录页搜索时要高亮的词（issue #109）。 */
   terms?: readonly string[];
   /** 和下面一行隔了多久（`timelineGapMinutes`），有就写在分隔线中间。 */
@@ -662,7 +756,8 @@ export function TimelineRow({
       <Pressable
         testID={`event-row-${id}`}
         accessibilityRole="button"
-        accessibilityLabel={title}
+        // 读屏只读这个标签，不读里面的小字：没传上去的要一起说（正在传的那一瞬间也说，没关系）。
+        accessibilityLabel={dirty ? t().records.unsyncedA11y(title) : title}
         onPress={onPress}
         style={[s.row, gapMinutes !== undefined && s.rowGapBelow]}
       >
@@ -679,6 +774,7 @@ export function TimelineRow({
               <Highlighted text={sub} terms={terms} />
             </Muted>
           ) : null}
+          {dirty ? <UnsyncedMark /> : null}
         </View>
       </Pressable>
       {gapMinutes !== undefined ? <TimelineGap minutes={gapMinutes} /> : null}
@@ -706,6 +802,9 @@ function TimelineGap({ minutes }: { minutes: number }) {
 
 const s = themedStyles(() => ({
   scroll: { flex: 1, backgroundColor: colors.paper },
+  syncLine: { fontSize: 11, lineHeight: 16 },
+  syncAction: { fontWeight: '600', color: colors.accentText },
+  unsynced: { fontSize: 11, color: colors.warnText },
   header: {
     flexDirection: 'row',
     paddingHorizontal: spacing.page,

@@ -1,0 +1,22 @@
+plugins {
+  id 'com.android.library'
+  id 'expo-module-gradle-plugin'
+}
+
+group = 'com.gchust.xiaodouya'
+version = '1.0.0'
+
+android {
+  namespace "expo.modules.backgroundsync"
+  defaultConfig {
+    versionCode 1
+    versionName '1.0.0'
+  }
+}
+
+dependencies {
+  implementation 'com.facebook.react:react-android'
+  // 和 react-native-android-widget、widget-refresh 用的是同一个版本，App 里只有一份 WorkManager。
+  implementation 'androidx.work:work-runtime:2.12.0'
+  implementation 'androidx.concurrent:concurrent-futures:1.1.0'
+}

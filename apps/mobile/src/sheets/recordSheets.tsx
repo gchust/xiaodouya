@@ -101,7 +101,7 @@ export function useSaveEvent() {
   const { toast } = useFeedback();
   const units = useUnits();
   const guard = useRef(createTapGuard({ holdMs: TAP_HOLD_MS })).current;
-  const { me, label } = app;
+  const { label } = app;
   return useCallback(
     async (event: EventData, id?: string, base?: EventData) => {
       const latest = id ? app.store.getSnapshot().events.find((e) => e.id === id)?.data : undefined;
@@ -116,8 +116,8 @@ export function useSaveEvent() {
       const recordId = saved.value;
       sheet.close();
       void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
-      const others = (me?.members ?? []).filter((m) => m.userId !== me?.user.id);
-      const suffix = others.length === 1 ? t().records.syncedTo(others[0]?.label ?? '') : '';
+      // 不说“已同步给妈妈”：这时只写进了这台手机，上传在后面，可能传不上去（2026-12-17）。
+      // 没传上去的时候“今天”页的同步状态和时间线会说。
       const now = Date.now();
       // 不是今天的记录在时间线上看不到，Toast 要说清楚记到了哪一天。
       const day =
@@ -125,7 +125,7 @@ export function useSaveEvent() {
           ? ''
           : `${formatMonthDay(data.at)} `;
       toast(
-        `${id ? t().records.saved : t().records.logged} · ${day}${describeEvent(data, now, units)}${suffix}`,
+        `${id ? t().records.saved : t().records.logged} · ${day}${describeEvent(data, now, units)}`,
         {
           undo: id
             ? latest
@@ -135,7 +135,7 @@ export function useSaveEvent() {
         },
       );
     },
-    [app, sheet, toast, me, label, units, guard],
+    [app, sheet, toast, label, units, guard],
   );
 }
 

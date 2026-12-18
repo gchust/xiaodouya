@@ -25,8 +25,8 @@ const NO_APP_IMPACT = [
   /^apps\/share-web\//,
   // Google Drive 存储代理（Cloudflare Worker）：App 和 E2E 都不经过它，它自己的测试在 pnpm test 里。
   /^apps\/drive-proxy\//,
-  // 发版用的脚本只在 release.yml 和 auto-release.yml 里跑。
-  /^scripts\/(adb-ui\.py|android-signing(\.test)?\.mjs|build-edge\.mjs|check-(?:i18n|colors)\.mjs|codemod-themed-styles\.mjs|release-(apk|plan)(\.test)?\.mjs|screenshot\.sh|subset-fonts\.py)$/,
+  // 发版用的脚本只在 release.yml 和 auto-release.yml 里跑；fault-proxy.py 是手动在模拟器上造坏网络用的。
+  /^scripts\/(adb-ui\.py|fault-proxy\.py|android-signing(\.test)?\.mjs|build-edge\.mjs|check-(?:i18n|colors)\.mjs|codemod-themed-styles\.mjs|release-(apk|plan)(\.test)?\.mjs|screenshot\.sh|subset-fonts\.py)$/,
 ];
 
 /** 没有改动列表时也要跑：多半是取差异出错了，不能当成没改。 */

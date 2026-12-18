@@ -7,7 +7,7 @@ import { Button, Empty } from './primitives';
 
 /** 同步到宝宝资料之前显示，否则新成员会看到一片空白，管理员还可能重复建档。 */
 export function SyncingPlaceholder() {
-  const { syncNow } = useApp();
+  const { retrySync } = useApp();
   const syncStatus = useSyncStatus();
   const [retrying, setRetrying] = useState(false);
   const offline = syncStatus === 'offline';
@@ -25,7 +25,7 @@ export function SyncingPlaceholder() {
           busy={retrying}
           onPress={() => {
             setRetrying(true);
-            void syncNow().finally(() => setRetrying(false));
+            void retrySync().finally(() => setRetrying(false));
           }}
         />
       ) : null}

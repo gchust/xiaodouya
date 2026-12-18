@@ -23,6 +23,8 @@ import {
   type WidgetInfo,
   type WidgetTaskHandlerProps,
 } from 'react-native-android-widget';
+import { schedulePendingSync } from '../data/pendingSync';
+import { shouldSyncOnWidgetTick } from '../data/pendingSyncPolicy';
 import { type CoreServices, getCoreServices } from '../data/services';
 import { LAST_SYNC_KEY, ROLE_KEY } from '../data/syncEngine';
 import { DEFAULT_API_URL } from '../lib/config';
@@ -52,8 +54,6 @@ const REFRESH_DEBOUNCE_MS = 800;
 const FEEDBACK_MS = 5_000;
 /** 后台任务的上限是 30 秒，同步不能占满。 */
 const SYNC_LIMIT_MS = 15_000;
-/** 系统定时刷新时，距离上次同步超过这么久才再同步，省电。 */
-const STALE_SYNC_MS = 10 * 60_000;
 
 const feedback = createWidgetFeedback(FEEDBACK_MS);
 const pending = createPendingTaps();
@@ -247,6 +247,8 @@ async function syncInBackground(core: CoreServices): Promise<void> {
   core.api.token = token;
   core.api.baseUrl = serverUrl ?? DEFAULT_API_URL;
   await Promise.race([core.engine.syncOnce(), delay(SYNC_LIMIT_MS)]);
+  // 15 秒没传完，后台任务就要结束了，之后 JS 定时器不走，引擎自己的重试也等不到：交给 WorkManager。
+  schedulePendingSync(core.store);
 }
 
 const diaperTitle = (kind: DiaperKind) =>
@@ -356,7 +358,8 @@ export async function handleWidgetTick(
     });
   }
   const syncedAt = Number((await core.db.getMeta(LAST_SYNC_KEY)) ?? 0);
-  if (Date.now() - syncedAt < STALE_SYNC_MS) return;
+  const { pendingCount, waitingCount } = core.store.getSnapshot();
+  if (!shouldSyncOnWidgetTick({ syncedAt, now: Date.now(), pendingCount, waitingCount })) return;
   await syncInBackground(core).catch(() => {});
   await refreshWidgets(core);
 }

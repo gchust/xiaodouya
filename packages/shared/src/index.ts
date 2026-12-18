@@ -19,6 +19,7 @@ export * from './domain/pump';
 export * from './domain/recordTime';
 export * from './domain/search';
 export * from './domain/storage';
+export * from './domain/syncLine';
 export * from './domain/tapGuard';
 export * from './domain/toast';
 export * from './domain/trends';
