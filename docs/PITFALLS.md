@@ -27,6 +27,9 @@
 - **界面关了，引擎可能还活着（F-199）。** 上传的前台服务 `stopWithTask=false`，从最近任务划掉后进程还在，系统也不一定马上收走进程；`getCoreServices()` 全进程一份。原来 `stop()` 不放弃正在跑的一轮，重新打开 App 的 `start()` 接在卡住的那一轮后面：用户反馈“爸爸要反复关掉重开好几次，妈妈才看得到”。
 - **不要在上传之前说“已同步”（F-199）。** 保存的 Toast 原来写“已同步给妈妈”（SPEC 也这么要求），那时只写进了本机。没传上去时记的人以为家人看得到，家人那边一直是旧的。
 - **一个网络事件不能把“没连上”改回正常（F-199）。** `setOnline` 原来每个 NetInfo 事件都报一次 `idle`，盖掉刚失败的状态；之后有没传的记录就显示“正在同步”，其实什么都没在跑。
+- **失败后自动重试时不能改回“正在同步”（F-199）。** 断网时每次重试都要挂到时限（40 秒）才失败，按引擎的 `syncing` 显示的话，这一行大部分时间写“正在同步”，没传上去只在两次重试之间闪几秒，和修之前卡住时一模一样（模拟器上断两分钟看到的）。`syncFailed`（shared）：失败过、还在退避重试就一直说只在这台手机上；用户点了“立即同步”在等结果，或者网络刚恢复、重新打开 App 后的第一次（引擎清掉了原因）才写正在同步。
+- **手动同步不要在正在传的一轮后面再排一轮（F-199）。** 点的时候刚好有一轮自动重试发出去，原来等它失败后再排一轮，两个时限之后才说“还是没连上”，模拟器上点了一分多钟没反应。正在跑的那一轮已经带上了所有没传的，它的结果就是答案；只有放弃了卡住的请求才要重来。
+- **后台补传任务在前台也会跑（F-199）。** 每轮失败都排一个 30 秒后的 WorkManager 任务，App 还在前台时它照样起来调 `retryNow()`，把已经传了十几秒的请求当卡住的放弃重来；模拟器上点“立即同步”后一分多钟才有结果，就是被它打断了一次。任务开头看 `AppState.currentState`，在前台就直接结束。
 - **“服务端说有更新但同步失败”的循环要有退避。** `/sync/wait` 在游标落后时立刻返回，没有退避就是死循环，会占满 JS 线程，整个 App 卡死。
 - **宝宝档案的记录 id 用家庭 id。** 否则换手机的管理员在同步完成前再建一次档，新记录会覆盖全家的出生时间。同时要等第一次同步成功才显示建档页。
 - **“第一个宝宝”不能按 `updatedAt` 选，也不能靠第一个宝宝写下的时钟时间。** 旧版 `rebuild()` 取 `updatedAt` 最大的档案，家里有两个宝宝时改一下档案，显示的宝宝就换了。按建档时间排时，第一个宝宝要**不写** `createdAt`（缺失排最前）：它写了一个偏晚的时间、之后加的宝宝时钟偏早，没有 `babyId` 的旧记录就全换了主人（issue #106，ARCHITECTURE“多个宝宝”）。
@@ -179,6 +182,9 @@
 - **RN 0.88 里量位置的 ref 要写 `useRef<HostInstance>`。** 照老习惯写 `useRef<View>`，`View` 现在是函数组件的类型，`tsc` 报的是 `measureInWindow` 不存在、回调参数是 `any`，看不出是 ref 类型错了。`HostInstance` 从 `react-native` 直接导入（F-172 的时、分下拉）。
 - **盖在弹层上的一层不要用 reanimated 的 `entering`。** “放弃没保存的内容？”（F-178）一开始是 `<Animated.View entering={FadeIn}>`：按返回键触发时正常，点遮罩触发时有的弹层（修改信，改了标题、收起键盘之后）这一层根本没出现，界面结构里也没有它，状态却已经是“正在问”，下一次按返回键被当成“继续编辑”，看起来就是点遮罩没反应（本机模拟器，动画关着，每次都能复现；原因没查）。换成自己的共享值加 `withTiming` 淡入后没有再出现。
 - **App 不在前台时 JS 定时器不走，放进 `setTimeout` 的事要等下次打开 App 才做。** RN 的 `JavaTimerManager` 在 `onHostPause` 之后停掉定时器，只有 Headless JS 任务在跑时才走；Promise 和网络回调照常。小工具的重画原来都经过 800 ms 的 `setTimeout` 合并，AppState 变成 background 时又重新排了一次：在 App 里记完马上回桌面，小工具一直是旧的，再打开 App 才更新（2026-12-06 用修复前的 APK 在模拟器上复现：记好 30 秒后还是“还没有喂奶记录”，打开 App 再回桌面立刻变了）。App 离开前台时要做完的事不能靠定时器，`scheduleWidgetRefresh` 在不在前台时直接画。
+
+- **Headless JS 任务里抛出的普通错误不会结束任务。** `AppRegistry.startHeadlessTask` 的 `.catch` 只打日志，只有 `HeadlessJsTaskError` 才通知原生，其他错误要等任务超时（后台补传是 90 秒），WorkManager 白等。任务函数自己兜住错误再正常返回（`lib/pendingSyncTask.ts`）。
+- **RN 的 OkHttp 超时是全局的。** `HttpTimeouts`（F-199）给 `fetch`/XHR、expo/fetch 和图片加了读 40 秒的超时；expo-file-system 的上传下载用 `createClientBuilder()` 自己设 60 秒，不受影响。哪个接口第一个字节要超过 40 秒才回（比如服务端测试一个不回应的自定义存储，S3 客户端没设时限），App 会先报网络错误，拿不到服务端的具体原因。
 
 ## Android 构建和模拟器
 
@@ -370,6 +376,13 @@
 - **Maestro 和默认的 `uiautomator dump` 都看得到对读屏隐藏的节点。** `importantForAccessibility="no-hide-descendants"` 藏起来的页面，Maestro 照样 `assertVisible`、照样点得到（F-180 试过：喂奶弹层开着时断言后面的 `action-diaper` 不可见，失败）。要核对“读屏看不到”，用 `adb shell uiautomator dump --compressed /dev/tty`，它只列对读屏重要的节点。好处是给页面加这类属性不会弄坏已有的流程。
 - **界面每秒重画时，Maestro 点不到几秒就收起的 Toast。** 亲喂计时每秒走一次字，Maestro 每一步都等界面静下来、取一次界面又要几秒：`tapOn: toast-undo` 找到了元素，真正点下去是 27 秒后，Toast（E2E 构建 8 秒）早就收了，点击落在下面的按钮上，这一步还显示 COMPLETED；紧跟着点则是找不到元素（F-176，本机模拟器）。要在这种画面上撤销，把入口做成画面上留得住的按钮；不动的页面上的 Toast，点了操作马上 `tapOn: toast-undo`，中间不截图、不做别的断言。
 - **合并几个互不相关的 PR 时，可以在“最新 main 合并进这些分支”的结果上本地跑一遍，再一起合并。** `git merge` 出来的树和 GitHub 依次合并的结果是同一棵（合并后用 `git rev-parse origin/main^{tree}` 核对过），不用每合并一个就让其余的 rebase、再等一轮 CI。前提是每个 PR 自己的 CI 已经全绿。
+
+- **在模拟器上复现半开连接、测后台补传（F-199）。** 服务端换到 8788，`scripts/fault-proxy.py` 在 8787 转发，`/mode/blackhole` 把开着的连接冻住、之后也不恢复，和换网络后 NAT 表项被丢掉一样；修之前的 APK 这样一卡，划掉重开都传不上去（上传的前台服务让进程活着），只有杀进程才好。几个容易做错的地方：
+  - `/mode/refuse` 只挡新连接，长轮询的 keep-alive 连接照常转发，造“传不上去”要用 blackhole 或飞行模式。
+  - `am force-stop`、Maestro 的 `stopApp` 和默认的 `launchApp`（会先 force-stop）都会让系统丢掉这个 App 的 JobScheduler 任务，测 WorkManager 时只能用 `adb shell monkey -p <包名> -c android.intent.category.LAUNCHER 1` 打开、`am kill` 或从最近任务划掉（`am stack remove <taskId>`）。
+  - 进程是不是被划掉的那次杀了，看 `pidof` 前后是不是同一个；有上传时前台服务会留住进程。
+  - Android 14 起 WorkManager 的任务带“灵活”约束，息屏时系统会攒着跑：设的 30 秒延迟，锁屏后实际约 2 分钟才跑。Doze 用 `dumpsys deviceidle force-idle` 进、`step deep` 到维护窗口。
+  - 任务有没有跑看 logcat 的 `WM-WorkerWrapper: Worker result ... PendingSyncWorker`，冷启动看 `ActivityManager: Start proc ... for service {...SystemJobService}`。
 
 ## 并行开发
 
