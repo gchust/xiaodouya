@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { type SyncLineInput, syncLine, syncLineTappable } from '../src/domain/syncLine';
+import { type SyncLineInput, syncFailed, syncLine, syncLineTappable } from '../src/domain/syncLine';
 
 const base: SyncLineInput = {
   status: 'idle',
@@ -69,6 +69,39 @@ describe('同步状态那一行', () => {
     expect(syncLine({ ...base, status: 'syncing', pendingCount: 3, waitingCount: 1 })).toEqual({
       kind: 'syncing',
       count: 2,
+    });
+  });
+
+  // 模拟器上断了两分钟：每次重试要挂 40 秒，原来这一行大部分时间写“正在同步”，没传上去只闪几秒，
+  // 和修之前卡住时看起来一样。失败过、还没成功之前一直说只在这台手机上。
+  it('失败后自动重试时：还说只在这台手机上，不改回正在同步', () => {
+    const retrying = { ...base, status: 'syncing', problem: 'network', pendingCount: 1 } as const;
+    expect(syncLine(retrying)).toEqual({ kind: 'localOnly', reason: 'network', count: 1 });
+    expect(syncLine({ ...retrying, pendingCount: 0 })).toEqual({
+      kind: 'notUpdated',
+      reason: 'network',
+      lastSuccessAt: 1000,
+    });
+    expect(syncFailed(retrying)).toBe(true);
+    expect(syncFailed({ status: 'syncing', problem: null })).toBe(false);
+    expect(syncFailed({ status: 'idle', problem: null })).toBe(false);
+    expect(syncFailed({ status: 'offline', problem: null })).toBe(true);
+  });
+
+  it('用户点了立即同步、在等结果：有没传的就说正在同步，点了有反应', () => {
+    const tapped = {
+      ...base,
+      status: 'syncing',
+      problem: 'server',
+      pendingCount: 2,
+      userRetrying: true,
+    } as const;
+    expect(syncLine(tapped)).toEqual({ kind: 'syncing', count: 2 });
+    // 自己的都传了：没有条数可说，留着原来那句，结果由 Toast 说。
+    expect(syncLine({ ...tapped, pendingCount: 0 })).toEqual({
+      kind: 'notUpdated',
+      reason: 'server',
+      lastSuccessAt: 1000,
     });
   });
 

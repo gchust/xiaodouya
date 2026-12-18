@@ -15,6 +15,17 @@ export interface SyncLineInput {
   /** 其中因为家庭的记录空间满了在等的（F-190）。 */
   waitingCount: number;
   lastSuccessAt: number | null;
+  /** 用户点了“立即同步”、还在等结果。 */
+  userRetrying?: boolean;
+}
+
+/**
+ * 上次同步失败、正在退避重试。重试时状态是 syncing，但原因还留着（网络刚恢复、重新开始时引擎会清掉，那是新的尝试）：断网时每次重试要挂到
+ * 时限（40 秒）才失败，按 syncing 显示的话这一行大部分时间写“正在同步”，没传上去只闪几秒，
+ * 和修之前卡住时看起来一样（2026-12-18 模拟器上断两分钟看到的）。
+ */
+export function syncFailed(input: Pick<SyncLineInput, 'status' | 'problem'>): boolean {
+  return input.status === 'offline' || (input.status === 'syncing' && input.problem !== null);
 }
 
 /** 用户能做什么不一样的几种原因。`client`（服务器不收这一批）对用户来说和没连上一样。 */
@@ -29,8 +40,11 @@ export type SyncLine =
   | { kind: 'waitingForSpace'; count: number };
 
 export function syncLine(input: SyncLineInput): SyncLine | null {
-  const { status, problem, pendingCount, waitingCount } = input;
-  if (status === 'offline') {
+  const { problem, pendingCount, waitingCount } = input;
+  const sending = pendingCount - waitingCount;
+  // 用户点了就要看到在传，不然点了像没反应；结果由 Toast 说。
+  if (input.userRetrying && sending > 0) return { kind: 'syncing', count: sending };
+  if (syncFailed(input)) {
     const reason: SyncLineReason =
       problem === 'noNetwork' || problem === 'server' || problem === 'upgrade'
         ? problem
@@ -41,7 +55,6 @@ export function syncLine(input: SyncLineInput): SyncLine | null {
   }
   // 刚记的一条在开始同步前的一瞬间也是 idle：不说“只在这台手机上”，免得每记一条都闪一下。
   // 真没传上去的话，这一轮失败后会变成 offline。
-  const sending = pendingCount - waitingCount;
   if (sending > 0) return { kind: 'syncing', count: sending };
   // 没在传：说“正在同步”的话，这一行会一直挂着，像是卡住了。
   if (waitingCount > 0) return { kind: 'waitingForSpace', count: waitingCount };

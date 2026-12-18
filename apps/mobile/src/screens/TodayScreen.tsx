@@ -26,6 +26,7 @@ import {
   type SyncLine as SyncLineState,
   summarize24h,
   summaryText,
+  syncFailed,
   syncLine,
   syncLineTappable,
   TAP_HOLD_MS,
@@ -61,15 +62,7 @@ import {
 } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { SyncOutcome, SyncState } from '../data/syncEngine';
-import {
-  useApp,
-  useNow,
-  useRecordsOf,
-  useRegion,
-  useSyncState,
-  useSyncStatus,
-  useUnits,
-} from '../lib/app';
+import { useApp, useNow, useRecordsOf, useRegion, useSyncState, useUnits } from '../lib/app';
 import { saveAvatar } from '../lib/avatar';
 import { localDayBounds } from '../lib/dates';
 import { quickActionColumns } from '../lib/fontScale';
@@ -661,7 +654,7 @@ function SyncLine() {
   const pendingCount = useRecordsOf('pendingCount');
   const waitingCount = useRecordsOf('waitingCount');
   const [busy, setBusy] = useState(false);
-  const line = syncLine({ ...state, pendingCount, waitingCount });
+  const line = syncLine({ ...state, pendingCount, waitingCount, userRetrying: busy });
   if (!line) return null;
   const text = syncLineText(line, Date.now());
   const color = line.kind === 'localOnly' ? colors.warnText : colors.accentText;
@@ -706,12 +699,13 @@ function syncFailedText(state: SyncState): string {
 }
 
 /**
- * 没传上去的记录在时间线上标一下。只有这几行订阅同步状态（issue #111）；只在没连上时标，
- * 和同步状态那一行一样：刚记的一条在开始同步前也是没传上去的，否则每记一条都会闪一下。
+ * 没传上去的记录在时间线上标一下。只有这几行订阅同步状态（issue #111）；只在失败过、还没成功时标，
+ * 和同步状态那一行一样：刚记的一条在开始同步前也是没传上去的，否则每记一条都会闪一下；
+ * 失败后自动重试时也照样标，不然每次重试都闪一下。
  */
 function UnsyncedMark() {
-  const status = useSyncStatus();
-  if (status !== 'offline') return null;
+  const state = useSyncState();
+  if (!syncFailed(state)) return null;
   return (
     <Muted testID="event-unsynced" style={[s.unsynced]}>
       {t().records.unsynced}
