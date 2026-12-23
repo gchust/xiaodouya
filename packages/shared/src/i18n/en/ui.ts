@@ -120,6 +120,7 @@ export const ui: Catalog['ui'] = {
   uploadOwnerMoment: (title) => `Memory · ${title}`,
   uploadOwnerDocument: (title) => `Document · ${title}`,
   uploadOwnerAvatar: "Baby's photo",
+  uploadOwnerDiaper: (day) => `Diaper · ${day}`,
   uploadOwnerUnknown: 'Record deleted',
   uploadKindImage: 'Photo',
   uploadKindVideo: 'Video',

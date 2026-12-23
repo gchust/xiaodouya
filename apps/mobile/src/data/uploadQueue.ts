@@ -163,6 +163,12 @@ export interface UploadProgress {
   failedReason: string | null;
   /** 这一批传完了多少个文件。取消的不算，全部取消时不能说“都传好了”。 */
   finishedInBatch: number;
+  /**
+   * 其中传完了要说一声“都传好了”的有多少个。记录带的照片（换尿布的便便照片）不算：
+   * 它是记录的一部分，记完就算完；几秒后再弹一句，会盖住还开着的记录弹层底部的 `完成`，
+   * 弹层关了的话又会顶掉 `已记录 · 撤销`。
+   */
+  announcedInBatch: number;
   /** 字节每秒。排队、等 Wi-Fi、断网、刚开始时为 null，界面显示状态。 */
   speed: number | null;
   /** 预计还要多少秒，和 speed 一起有或没有。 */
@@ -212,6 +218,7 @@ export class UploadQueue {
     failedCounts: noCounts(),
     failedReason: null,
     finishedInBatch: 0,
+    announcedInBatch: 0,
     speed: null,
     etaSeconds: null,
     items: [],
@@ -219,6 +226,7 @@ export class UploadQueue {
   private batchBytes = 0;
   private batchDone = 0;
   private finishedInBatch = 0;
+  private announcedInBatch = 0;
   /** 正在传的这个文件（或同时在传的几片）已发出的字节，还没确认。 */
   private inflight = 0;
   private partSent = new Map<number, number>();
@@ -266,6 +274,7 @@ export class UploadQueue {
     this.batchBytes = live.reduce((sum, j) => sum + j.size, 0);
     this.batchDone = 0;
     this.finishedInBatch = 0;
+    this.announcedInBatch = 0;
     this.publish();
     this.kick();
   }
@@ -292,7 +301,10 @@ export class UploadQueue {
 
   async enqueue(jobs: Omit<UploadJob, 'key' | 'attempts'>[]): Promise<void> {
     // 上一批全部结束后才算新的一批，否则“都传好了”会算上一批的。
-    if (this.jobs.size === 0) this.finishedInBatch = 0;
+    if (this.jobs.size === 0) {
+      this.finishedInBatch = 0;
+      this.announcedInBatch = 0;
+    }
     for (const partial of jobs) {
       const job: UploadJob = { ...partial, key: `${partial.id}/${partial.variant}`, attempts: 0 };
       await this.db.saveJob(job);
@@ -373,6 +385,7 @@ export class UploadQueue {
     this.batchBytes = 0;
     this.batchDone = 0;
     this.finishedInBatch = 0;
+    this.announcedInBatch = 0;
     this.clearAllSent();
     this.samples = [];
     this.publish();
@@ -799,7 +812,10 @@ export class UploadQueue {
     this.jobs.delete(job.key);
     this.batchDone += job.size;
     this.clearAllSent();
-    if (job.variant === 'original') this.finishedInBatch += 1;
+    if (job.variant === 'original') {
+      this.finishedInBatch += 1;
+      if (job.scope !== 'record') this.announcedInBatch += 1;
+    }
     await this.db.deleteJob(job.key);
     await this.transport.removeLocal(job.localUri).catch(() => {});
     if (job.variant === 'original') this.options.onUploaded?.(job.id);
@@ -878,6 +894,7 @@ export class UploadQueue {
       failedCounts,
       failedReason: jobs.find((j) => j.failed)?.failed ?? null,
       finishedInBatch: this.finishedInBatch,
+      announcedInBatch: this.announcedInBatch,
       speed,
       etaSeconds: etaSeconds(Math.max(0, this.batchBytes - sentBytes), speed),
       items,

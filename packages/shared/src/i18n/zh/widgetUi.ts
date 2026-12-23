@@ -79,6 +79,13 @@ export const widgetUi = {
   noDiaper: '还没有尿布记录',
   noDiaperHint: '换了就点一下',
   logDiaper: (kind: Text) => `记一次${kind}`,
+  /** 刚记好尿尿：三个按钮换成尿量，不选也可以。 */
+  weeAmountHint: '不选也行 · 点卡片修改',
+  weeAmountA11y: (amount: Text) => `这次尿了${amount}`,
+  /** 刚记好便便：颜色、性状和照片要到 App 里记。 */
+  detailsInApp: '细节和照片在 App 里记',
+  addDetailsOrUndo: '补充细节或撤销',
+  chipDetails: '补细节',
   quickTitle: (name: Text, day: Text) => `${name} · 第 ${day} 天`,
   quickA11y: (name: Text) => `${name}的快捷记录`,
   quickLogged: (title: Text) => `已记好 · ${title}，点绿色按钮修改或撤销`,

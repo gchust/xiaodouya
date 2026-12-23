@@ -1,5 +1,6 @@
 import { t } from '../i18n';
 import type { EventData } from '../schemas';
+import { diaperDetailText } from './diaper';
 import { describeEvent } from './events';
 import type { Units } from './units';
 import { vaccineSearchNames } from './vaccines';
@@ -190,6 +191,9 @@ function eventFields(event: EventData): (string | undefined)[] {
       ];
     case 'med':
       return [event.name, event.dose];
+    case 'diaper':
+      // 细节写在标题下面那行小字里，搜“墨绿”“两泡”要能找到。
+      return [diaperDetailText(event)];
     case 'solids':
       return [event.food];
     case 'vaccine':

@@ -52,6 +52,7 @@
         "01a_double_tap",
         "02_records",
         "02a_formula_nutrition",
+        "02d_diaper_details",
         "06_offline",
         "08_more_records",
         "08a_pump",
@@ -123,6 +124,7 @@
     "document": ["04_documents"],
     "personal": ["05a_personal_documents"],
     "avatar": ["14a_avatar"],
+    "record": ["02d_diaper_details"],
     "feedback": ["24_feedback"]
   }
 }

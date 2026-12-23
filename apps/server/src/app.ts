@@ -51,6 +51,7 @@ import {
   isFormulaData,
   isLibraryData,
   isMoneyData,
+  isPublicMediaScope,
   isReleaseKey,
   isVaccinePlanData,
   type Locale,
@@ -2606,8 +2607,8 @@ export function createApp({
         urls.push({ ...item, url: null, expiresIn: 0 });
         continue;
       }
-      if (!isDocumentScope(row.scope) && storage.publicBaseUrl) {
-        // 只有回忆走 CDN；证件永远不走公开地址。
+      if (isPublicMediaScope(row.scope) && storage.publicBaseUrl) {
+        // 只有回忆和头像走 CDN；证件和记录的照片永远不走公开地址。
         urls.push({
           ...item,
           url: `${storage.publicBaseUrl.replace(/\/$/, '')}/${row.object_key}`,

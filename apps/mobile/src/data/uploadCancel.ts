@@ -10,6 +10,8 @@ export interface UploadRecords {
   moments: Snapshot['moments'];
   documents: Snapshot['documents'];
   babies: readonly Entry<'baby'>[];
+  /** 带照片的换尿布记录。喂奶、睡眠这些没有文件，不用带上。 */
+  events: Snapshot['events'];
 }
 
 export function uploadRecordsOf(snapshot: Snapshot): UploadRecords {
@@ -17,6 +19,7 @@ export function uploadRecordsOf(snapshot: Snapshot): UploadRecords {
     moments: snapshot.all.moments,
     documents: snapshot.all.documents,
     babies: snapshot.babies,
+    events: snapshot.all.events.filter((e) => mediaRefsIn('event', e.data).length > 0),
   };
 }
 
@@ -27,13 +30,16 @@ function entries(records: UploadRecords): OwnedEntry[] {
     ...records.moments.map((m) => ({ collection: 'moment' as const, id: m.id, data: m.data })),
     ...records.documents.map((d) => ({ collection: 'document' as const, id: d.id, data: d.data })),
     ...records.babies.map((b) => ({ collection: 'baby' as const, id: b.id, data: b.data })),
+    ...records.events.map((e) => ({ collection: 'event' as const, id: e.id, data: e.data })),
   ];
 }
 
 export type UploadOwner =
   | { kind: 'moment'; title: string; at: number }
   | { kind: 'document'; title: string }
-  | { kind: 'avatar' };
+  | { kind: 'avatar' }
+  /** 换尿布记录的照片。 */
+  | { kind: 'diaper'; at: number };
 
 /**
  * 这个文件属于哪条记录。任务里不记记录 id：入队发生在写记录之前，升级前的任务也没有，
@@ -52,6 +58,11 @@ export function uploadOwners(records: UploadRecords): Map<string, UploadOwner> {
   for (const baby of records.babies) {
     const avatar = baby.data.avatar;
     if (avatar) owners.set(avatar.id, { kind: 'avatar' });
+  }
+  for (const e of records.events) {
+    for (const ref of mediaRefsIn('event', e.data)) {
+      owners.set(ref.id, { kind: 'diaper', at: e.data.at });
+    }
   }
   return owners;
 }

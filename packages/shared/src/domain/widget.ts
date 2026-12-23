@@ -12,6 +12,7 @@ import {
   type FormulaData,
   type MediaRef,
   type Role,
+  weeAmounts,
 } from '../schemas';
 import { dayNumber, startOfLocalDay } from './age';
 import {
@@ -22,6 +23,7 @@ import {
   startBreastFeed,
 } from './breastfeeding';
 import { formatClock } from './clock';
+import { hasWee } from './diaper';
 import { type DaySummary, summarizeDay } from './events';
 import {
   estimateNextFeed,
@@ -78,6 +80,12 @@ const WidgetAction = z.discriminatedUnion('type', [
   z.object({ type: z.literal('sleepStart'), id: z.string().min(1) }),
   z.object({ type: z.literal('sleepEnd'), sleepId: z.string().min(1) }),
   z.object({ type: z.literal('diaper'), id: z.string().min(1), kind: z.enum(diaperKinds) }),
+  /** 刚记好尿尿后选尿了多少：改的是那一条记录，不是新记一条。 */
+  z.object({
+    type: z.literal('diaperAmount'),
+    eventId: z.string().min(1),
+    amount: z.enum(weeAmounts),
+  }),
   /**
    * 亲喂（issue #104）。哪一侧写在点击数据里：按钮上写的是哪一侧，点了就从哪一侧开始，
    * 不在点击时重新猜。“＋ 奶量”的 `feed` 还是瓶喂，已经画在桌面上的旧画面带的就是它。
@@ -154,6 +162,13 @@ export function planWidgetAction(action: WidgetAction, input: WidgetPlanInput): 
         id: action.id,
         data: { type: 'diaper', at: now, kind: action.kind, ...byName },
       };
+    case 'diaperAmount': {
+      // 那条记录可能已经撤销了，或者在 App 里改成了便便：这时不写，刷新显示就好。
+      const target = entries.find((e) => e.id === action.eventId);
+      if (target?.data.type !== 'diaper' || !hasWee(target.data.kind)) return { kind: 'noop' };
+      if (target.data.weeAmount === action.amount) return { kind: 'noop' };
+      return { kind: 'write', id: target.id, data: { ...target.data, weeAmount: action.amount } };
+    }
     case 'breastStart': {
       // 和 App 里点一侧是同一条记录：没有 endAt 的亲喂。已经有计时（包括忘了关的）就不再开一条，
       // 不然今天页和喂奶弹层只认最新的那条，旧的一直开着。

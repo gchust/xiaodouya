@@ -24,6 +24,8 @@ appId: com.gchust.xiaodouya
 - tapOn: { id: action-diaper }
 - tapOn: { id: offset-15 }
 - tapOn: { id: diaper-wee }
+# 点一下就已经记好，弹层不关（下面是选填的细节）；点完成收起。
+- tapOn: { id: diaper-done }
 # 同上，尿布那一行这时可能在别的栏里看不见，提示条的整句也不等于行标题。
 - extendedWaitUntil:
     visible:
@@ -32,6 +34,7 @@ appId: com.gchust.xiaodouya
     timeout: 15000
 - tapOn: { id: action-diaper }
 - tapOn: { id: diaper-poo }
+- tapOn: { id: diaper-done }
 - extendedWaitUntil:
     visible:
       id: summary

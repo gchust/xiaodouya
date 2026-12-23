@@ -11,11 +11,15 @@ export const PREVIEW_QUALITY = 0.8;
 const FULL_DECODE_MAX_PIXELS = 24_000_000;
 
 /**
- * 只有回忆里的照片才做预览。证件要看清小字，也不值得多存一份副本；头像用不到这么大。
+ * 回忆里的照片和换尿布的照片做预览。证件要看清小字，也不值得多存一份副本；头像用不到这么大。
  * GIF 变成 JPEG 就不动了，而且通常不大，直接看原图。
  */
 export function wantsPreview(file: { kind: MediaKind; mime: string }, scope: MediaScope): boolean {
-  return file.kind === 'image' && scope === 'memory' && file.mime.toLowerCase() !== 'image/gif';
+  return (
+    file.kind === 'image' &&
+    (scope === 'memory' || scope === 'record') &&
+    file.mime.toLowerCase() !== 'image/gif'
+  );
 }
 
 /** 原图能不能不缩小直接解码。尺寸是记录里写的，不知道时按最坏情况算。 */

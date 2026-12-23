@@ -91,3 +91,38 @@ export async function guardTap<T>(
     throw error;
   }
 }
+
+/**
+ * 记好之后弹层不关、画面换了一副样子的地方用（换尿布：大按钮收成一排，原来的位置上变成了 `完成`）。
+ * 连点的后几下会落在刚出现的东西上，所以从“记下”开始的一会儿里，点击都不算；
+ * 还在连着点的话从最后一下重新算，手停下来 `holdMs` 才开始算数。算数之后就不再拦：
+ * 之后有意连着选几项不能被挡。只记在内存里，和 `createTapGuard` 一样。
+ */
+export interface SettleGuard {
+  /** 开始记了（或者刚记好）：从现在起的 `holdMs` 里不算。 */
+  arm(now: number): void;
+  /** 没记成：放开，下一次点击要能重新记。 */
+  reset(): void;
+  /** 有没有开始过。 */
+  armed(): boolean;
+  /** 这一下算不算数。不算的话，手停下来的时间从这一下重新算。 */
+  accept(now: number): boolean;
+}
+
+export function createSettleGuard(holdMs: number): SettleGuard {
+  let until: number | null = null;
+  return {
+    arm(now) {
+      until = now + holdMs;
+    },
+    reset() {
+      until = null;
+    },
+    armed: () => until !== null,
+    accept(now) {
+      if (until === null || now >= until) return true;
+      until = now + holdMs;
+      return false;
+    },
+  };
+}

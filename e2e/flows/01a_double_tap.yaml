@@ -37,18 +37,24 @@ appId: com.gchust.xiaodouya
 - takeScreenshot: .artifacts/e2e-01a-sleep-double-tap
 
 # ─── 尿布：一点就记，连点三下只有一条 ──────────────────
+# 第一下就记好了，弹层不关：大按钮收成一排，下面冒出可选的细节，原来的位置上是 `完成`。
+# 后两下落在同一个位置：挨得近的算连点、不算数，弹层还开着；隔了半秒以上的那一下会点中 `完成`，
+# 把弹层收起来（Maestro 两下之间的间隔就在半秒上下，两种都出现过）。不管哪一种，都只能有一条，也不能带上尿量。
 - tapOn: { id: action-diaper }
 - tapOn:
     id: diaper-wee
     repeat: 3
     delay: 60
-# 后面几下可能落在弹层收起后的页面上：打开了别的弹层就关掉，点到了底部标签就回到今天。
 - runFlow:
     when:
-      visible: { id: sheet-cancel }
+      visible: { id: diaper-done }
     commands:
-      - tapOn: { id: sheet-cancel }
-- tapOn: { id: tab-today }
+      - assertVisible: { id: diaper-logged, text: 已记好 · 尿尿 }
+      - takeScreenshot: .artifacts/e2e-01a-diaper-logged
+      - tapOn: { id: diaper-done }
+- extendedWaitUntil:
+    notVisible: { id: diaper-done }
+    timeout: 10000
 - extendedWaitUntil:
     visible: 换尿布 · 尿尿
     timeout: 15000
@@ -58,6 +64,8 @@ appId: com.gchust.xiaodouya
 - assertVisible:
     id: summary
     text: .*尿布 1　.*
+# 细节写在标题下面那行小字的最前面：没有被后两下点中。
+- assertNotVisible: "(一泡|两泡|三泡|一大包) · .*"
 - takeScreenshot: .artifacts/e2e-01a-diaper-triple-tap
 
 # ─── 喂奶：保存按钮连点三下只有一条 ───────────────────

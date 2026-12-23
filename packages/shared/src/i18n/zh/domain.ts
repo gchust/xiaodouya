@@ -103,6 +103,24 @@ export const domain = {
     caregiver: '一起记录',
     viewer: '只看回忆和照片',
   },
+  /** 换尿布的细节（`domain/diaper.ts`）。两种语言的选项一一对应，只记录，不判断。 */
+  diaper: {
+    weeAmount: { one: '一泡', two: '两泡', three: '三泡', full: '一大包' },
+    pooColor: { golden: '金黄', earthy: '土黄' },
+    green: '墨绿',
+    greenShare: { fifth: '1/5', quarter: '1/4', third: '1/3', half: '1/2', all: '全部' },
+    colorWithGreen: (color: string) => `${color}带墨绿`,
+    colorWithGreenShare: (color: string, share: string) => `${color}，墨绿约 ${share}`,
+    greenShareOnly: (share: string) => `墨绿约 ${share}`,
+    texture: { runny: '稀', mushy: '糊状' },
+    curds: { few: '奶瓣少', many: '奶瓣多' },
+    curdSize: { millet: '小米大小', rice: '大米大小' },
+    curdsWithSize: (curds: string, size: string) => `${curds}（${size}）`,
+    photos: (n: number) => `${n} 张照片`,
+    /** “都有”时两边各带上名字。 */
+    weePart: (detail: string) => `尿尿${detail}`,
+    pooPart: (detail: string) => `便便${detail}`,
+  },
   widget: {
     signedOut: '登录后可以在这里记录',
     noFamily: '加入家庭后可以在这里记录',

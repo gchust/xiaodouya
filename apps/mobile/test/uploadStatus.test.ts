@@ -33,6 +33,7 @@ describe('上传卡片', () => {
     failedCounts: counts(),
     failedReason: null,
     finishedInBatch: 0,
+    announcedInBatch: 0,
     speed: null,
     etaSeconds: null,
     items: [],

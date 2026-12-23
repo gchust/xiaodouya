@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { createTapGuard, guardTap, TAP_STUCK_MS } from '../src/domain/tapGuard';
+import { createSettleGuard, createTapGuard, guardTap, TAP_STUCK_MS } from '../src/domain/tapGuard';
 
 describe('createTapGuard', () => {
   it('正在写的时候，同一个按钮再点不算', () => {
@@ -111,5 +111,55 @@ describe('guardTap', () => {
     };
     await expect(guardTap(guard, 'feed', () => 0, throwing)).rejects.toThrow('boom');
     expect(guard.status('feed', 1)).toBe('idle');
+  });
+});
+
+describe('createSettleGuard：记好之后画面变了，手停下来才算数', () => {
+  it('没开始记的时候什么都不拦', () => {
+    const guard = createSettleGuard(500);
+    expect(guard.armed()).toBe(false);
+    expect(guard.accept(0)).toBe(true);
+  });
+
+  it('记好后的一会儿里点击不算，过了才算', () => {
+    const guard = createSettleGuard(500);
+    guard.arm(1000);
+    expect(guard.armed()).toBe(true);
+    expect(guard.accept(1100)).toBe(false);
+    expect(guard.accept(1700)).toBe(true);
+  });
+
+  it('连点三下、四下：从最后一下重新算，不是从第一下算', () => {
+    const guard = createSettleGuard(500);
+    guard.arm(1000);
+    expect(guard.accept(1300)).toBe(false);
+    // 离第一下已经 600 ms，但离上一下只有 300 ms：还在连点。
+    expect(guard.accept(1600)).toBe(false);
+    expect(guard.accept(2000)).toBe(false);
+    expect(guard.accept(2499)).toBe(false);
+    expect(guard.accept(2999)).toBe(true);
+  });
+
+  it('算数之后不再拦：有意连着选几项不能被挡', () => {
+    const guard = createSettleGuard(500);
+    guard.arm(1000);
+    expect(guard.accept(1500)).toBe(true);
+    expect(guard.accept(1550)).toBe(true);
+    expect(guard.accept(1600)).toBe(true);
+  });
+
+  it('写好的时候再算一次：写得慢也是从写好那一刻起算', () => {
+    const guard = createSettleGuard(500);
+    guard.arm(1000);
+    guard.arm(1400);
+    expect(guard.accept(1700)).toBe(false);
+  });
+
+  it('没记成就放开', () => {
+    const guard = createSettleGuard(500);
+    guard.arm(1000);
+    guard.reset();
+    expect(guard.armed()).toBe(false);
+    expect(guard.accept(1001)).toBe(true);
   });
 });

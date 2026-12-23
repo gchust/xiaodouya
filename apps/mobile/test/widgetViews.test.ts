@@ -26,6 +26,8 @@ vi.mock('react-native-android-widget', () => {
 });
 
 const { renderWidgetFor } = await import('../src/widgets/views');
+type WidgetFeedback = import('../src/widgets/views').WidgetFeedback;
+type WidgetName = import('../src/widgets/views').WidgetName;
 
 interface Element {
   type: {
@@ -136,6 +138,126 @@ describe('尿布和睡眠小工具', () => {
     const sleep = tree('SleepWidget', [{ type: 'sleep', at: now - 3 * HOUR, endAt: now - HOUR }]);
     expect(clocks(sleep)).toHaveLength(1);
     expect(texts(sleep)).toContain('醒着 · 从 15:30');
+  });
+});
+
+describe('刚记好换尿布（F-200）', () => {
+  const wee: EventData = { type: 'diaper', at: now, kind: 'wee' };
+  const logged = (events: EventData[], shown: WidgetFeedback, name: WidgetName, height = 164) => {
+    const { light } = renderWidgetFor(name, view(events), ids, shown, {
+      width: name === 'QuickWidget' ? 320 : 156,
+      height,
+    });
+    return flat(buildWidgetTree(light as unknown as Element));
+  };
+  const actions = (nodes: Node[]) =>
+    nodes.flatMap((n) => (n.props.clickAction === 'RECORD' ? [n.props.clickActionData] : []));
+  const asking: WidgetFeedback = {
+    eventId: 'e0',
+    title: '尿尿',
+    at: now,
+    button: 'wee',
+    followUp: 'weeAmount',
+  };
+
+  it('尿布小工具：三个按钮换成四个尿量，点的是刚记的那条，不是新记一条', () => {
+    const nodes = logged([wee], asking, 'DiaperWidget');
+    expect(texts(nodes)).toEqual([
+      '测试豆',
+      '今天 1 次',
+      '已记好 · 尿尿 16:30',
+      '一泡',
+      '两泡',
+      '三泡',
+      '一大包',
+      '不选也行 · 点卡片修改',
+    ]);
+    expect(actions(nodes)).toEqual(
+      ['one', 'two', 'three', 'full'].map((amount) => ({
+        type: 'diaperAmount',
+        eventId: 'e0',
+        amount,
+      })),
+    );
+    // 四个按钮一样宽：字数不一样（`三泡`、`一大包`），按 flex 分会不一样宽。
+    const widths = nodes.filter((n) => n.props.clickAction === 'RECORD').map((n) => n.props.width);
+    expect(widths).toEqual([61, 61, 61, 61]);
+    // 没有“过了多久”的时钟：这时写的是刚记好的钟点。
+    expect(clocks(nodes)).toHaveLength(0);
+  });
+
+  it('尿布小工具：点了尿量、写好之前，被点的那个写“记录中…”，别的不变', () => {
+    const { light } = renderWidgetFor(
+      'DiaperWidget',
+      view([wee]),
+      ids,
+      asking,
+      { width: 156, height: 164 },
+      'two',
+    );
+    const all = texts(flat(buildWidgetTree(light as unknown as Element)));
+    expect(all).toContain('记录中…');
+    expect(all).not.toContain('两泡');
+    expect(all).toContain('一泡');
+  });
+
+  it('尿布小工具：选好尿量后是平时的“已记好”，不再问一遍', () => {
+    const nodes = logged(
+      [{ ...wee, weeAmount: 'two' }],
+      { eventId: 'e0', title: '尿尿 · 两泡', at: now, button: 'wee' },
+      'DiaperWidget',
+    );
+    expect(texts(nodes)).toEqual([
+      '测试豆',
+      '今天 1 次',
+      '已记好 · 尿尿 · 两泡',
+      '16:30',
+      '记错了点下面',
+      '修改或撤销',
+    ]);
+    expect(actions(nodes)).toEqual([]);
+  });
+
+  it('尿布小工具：便便和都有提示去 App 里补细节，按钮打开这条记录', () => {
+    const nodes = logged(
+      [{ type: 'diaper', at: now, kind: 'poo' }],
+      { eventId: 'e0', title: '便便', at: now, button: 'poo', followUp: 'details' },
+      'DiaperWidget',
+    );
+    expect(texts(nodes)).toEqual([
+      '测试豆',
+      '今天 1 次',
+      '已记好 · 便便',
+      '16:30',
+      '细节和照片在 App 里记',
+      '补充细节或撤销',
+    ]);
+    const button = nodes.find(
+      (n) => n.props.accessibilityLabel && n.children?.[0]?.props.text === '补充细节或撤销',
+    );
+    expect(button?.props.clickActionData).toEqual({ uri: 'xiaodouya://today?event=e0' });
+  });
+
+  it('快捷记录：整排换成“已记好 / 修改”和四个尿量', () => {
+    const nodes = logged([fed, wee], asking, 'QuickWidget', 62);
+    expect(texts(nodes)).toEqual(['已记好', '修改', '一泡', '两泡', '三泡', '一大包']);
+    expect(actions(nodes)).toHaveLength(4);
+    const widths = nodes.filter((n) => n.props.clickAction === 'RECORD').map((n) => n.props.width);
+    expect(new Set(widths).size).toBe(1);
+    // 五个按钮加四个间隔正好放进一排（左右各留 8）。
+    expect(
+      Number(widths[0]) * 4 + Math.floor(Number(widths[0]) * 1.35) + 4 * 6,
+    ).toBeLessThanOrEqual(320 - 16);
+  });
+
+  it('快捷记录：便便记好后只有被点的按钮变绿，写“补细节”', () => {
+    const nodes = logged(
+      [fed, { type: 'diaper', at: now, kind: 'poo' }],
+      { eventId: 'e1', title: '便便', at: now, button: 'poo', followUp: 'details' },
+      'QuickWidget',
+      62,
+    );
+    expect(texts(nodes)).toEqual(['喂奶', '120ml', '尿尿', '已记好', '补细节', '都有', '睡着了']);
   });
 });
 

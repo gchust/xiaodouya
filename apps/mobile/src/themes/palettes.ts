@@ -125,6 +125,10 @@ type Semantic = {
   vaccine: Hex;
   wee: Hex;
   poo: Hex;
+  /** 便便颜色的色样（金黄、土黄、墨绿）：画的是实物的颜色，不跟主题变，深色下只提亮到看得清。 */
+  pooGolden: Hex;
+  pooEarthy: Hex;
+  pooGreen: Hex;
 };
 
 /** 不随主题也不随深浅变：压在照片、视频和黑底查看器上的颜色。 */
@@ -175,6 +179,9 @@ const semanticLight: Semantic = {
   vaccine: '#6f9a6a',
   wee: '#d9c06a',
   poo: '#a07a3a',
+  pooGolden: '#e2b33f',
+  pooEarthy: '#b39055',
+  pooGreen: '#47513a',
 };
 
 // 深色：半夜看。状态色提亮一档但降低饱和，按钮底反而压暗，大块颜色不刺眼。
@@ -205,6 +212,9 @@ const semanticDark: Semantic = {
   vaccine: '#8fb889',
   wee: '#ddc77a',
   poo: '#b48a48',
+  pooGolden: '#e6bd55',
+  pooEarthy: '#bd9a60',
+  pooGreen: '#6b7a58',
 };
 
 function palette(surfaces: Surfaces, scheme: Scheme): Palette {

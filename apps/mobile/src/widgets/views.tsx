@@ -5,8 +5,10 @@ import {
   formatSyncedAt,
   shortBabyName,
   t,
+  type WeeAmount,
   type WidgetAction,
   type WidgetView,
+  weeAmounts,
   widgetElapsedClock,
 } from '@xiaodouya/shared';
 import type { ReactElement } from 'react';
@@ -32,19 +34,26 @@ export const widgetNames = [
 ] as const;
 export type WidgetName = (typeof widgetNames)[number];
 
-/** 小工具上能直接记录的按钮。快捷记录上一次显示五个，刚记好时要知道变绿的是哪一个。 */
-export type WidgetButton = 'feed' | 'sleep' | DiaperKind;
+/** 记一条新记录的按钮。快捷记录上一次显示五个，刚记好时要知道变绿的是哪一个。 */
+export type RecordButton = 'feed' | 'sleep' | DiaperKind;
+/** 小工具上能点的按钮：上面五个，加上刚记好尿尿后出现的四个尿量（改的是刚记的那条）。 */
+export type WidgetButton = RecordButton | WeeAmount;
 
 export { buttonOf };
 
 /** 每个按钮一个新 id：同一张画面上连点同一个按钮仍然是同一条记录，点不同的按钮各记各的。 */
-export type WidgetIds = Record<WidgetButton, string>;
+export type WidgetIds = Record<RecordButton, string>;
 
 export interface WidgetFeedback {
   eventId: string;
   title: string;
   at: number;
-  button: WidgetButton;
+  button: RecordButton;
+  /**
+   * 刚记好的是换尿布时接着能做什么：`weeAmount` 是把按钮换成四个尿量；
+   * `details` 是提示去 App 里补颜色、性状和照片（小工具上放不下）。
+   */
+  followUp?: 'weeAmount' | 'details';
 }
 
 export type { WidgetSize };
@@ -411,13 +420,15 @@ function Chip({
   link,
   label,
   flex = 1,
+  width,
   mono,
   pending,
 }: {
   s: Scale;
   /** 已经算好的高度（dp）。快捷记录只有一排按钮时按小工具的高度给，不给就是 46。 */
   rawHeight?: number;
-  top: ReactElement;
+  /** 字上面的色点或一行小字。尿量的按钮只有字。 */
+  top?: ReactElement;
   text: string;
   background: Hex;
   color: Hex;
@@ -425,6 +436,11 @@ function Chip({
   link?: string;
   label: string;
   flex?: number;
+  /**
+   * 写死的宽度（dp），给了就不按 `flex` 分。`flex` 分的是放完字以后剩下的宽度，字数不一样的按钮
+   * 会不一样宽（`三泡` 和 `一大包` 并排，模拟器上差了 30 多像素）。
+   */
+  width?: number;
   mono?: boolean;
   pending?: WidgetButton;
 }) {
@@ -434,7 +450,7 @@ function Chip({
       {...click(action, link)}
       accessibilityLabel={label}
       style={{
-        flex,
+        ...(width === undefined ? { flex } : { width }),
         height: rawHeight ?? s(46),
         flexDirection: 'column',
         alignItems: 'center',
@@ -443,7 +459,7 @@ function Chip({
         borderRadius: s(14),
       }}
     >
-      {top}
+      {top ?? null}
       <Txt
         text={busy ? t().widgetUi.recording : text}
         maxLines={1}
@@ -451,7 +467,7 @@ function Chip({
           fontSize: s(mono && !busy ? 15 : 13),
           fontWeight: '700',
           color,
-          marginTop: s(4),
+          marginTop: top ? s(4) : 0,
           ...(mono && !busy ? { fontFamily: MONO } : {}),
         }}
       />
@@ -484,7 +500,8 @@ function diaperChips(
         rawHeight={rawHeight}
         key={kind}
         top={<SmallText s={s} text={t().widgetUi.chipDone} color={p.white} />}
-        text={t().widgetUi.chipEdit}
+        // 便便和都有：颜色、性状、照片在 App 里记，绿色按钮点进去就是这条。
+        text={shown.followUp === 'details' ? t().widgetUi.chipDetails : t().widgetUi.chipEdit}
         background={p.okButton}
         color={p.white}
         link={eventLink(shown.eventId)}
@@ -505,6 +522,36 @@ function diaperChips(
       />
     ),
   );
+}
+
+/**
+ * 刚记好尿尿后的四个尿量。点一个写在刚记的那条上，不选也可以，过一会儿自己换回去。
+ * 和 `diaperChips` 一样直接拿数组。
+ */
+function weeAmountChips(
+  s: Scale,
+  p: WidgetPalette,
+  shown: WidgetFeedback,
+  /** 每个按钮的宽度（dp）。四个按钮字数不一样，要写死才一样宽，见 `Chip`。 */
+  width: number,
+  pending?: WidgetButton,
+  rawHeight?: number,
+): ReactElement[] {
+  const text = t().domain.diaper.weeAmount;
+  return weeAmounts.map((amount) => (
+    <Chip
+      s={s}
+      rawHeight={rawHeight}
+      width={width}
+      key={amount}
+      text={text[amount]}
+      background={p.chip}
+      color={p.chipText}
+      action={{ type: 'diaperAmount', eventId: shown.eventId, amount }}
+      label={t().widgetUi.weeAmountA11y(text[amount])}
+      pending={pending}
+    />
+  ));
 }
 
 function Row({ s, children, gap = 6 }: { s: Scale; children: ReactElement[]; gap?: number }) {
@@ -887,7 +934,7 @@ function SleepCard({ s, view, p, ids, shown, pending }: CardProps) {
   );
 }
 
-function DiaperCard({ s, view, p, ids, shown, pending }: CardProps) {
+function DiaperCard({ s, view, p, ids, shown, size, pending }: CardProps) {
   const count = (
     <Txt
       text={t().widgetUi.diapersToday(view.today.diapers)}
@@ -895,7 +942,39 @@ function DiaperCard({ s, view, p, ids, shown, pending }: CardProps) {
       style={{ fontSize: s(11), color: p.muted }}
     />
   );
+  if (shown?.followUp === 'weeAmount') {
+    // 两行两列：一行放四个的话，一格只有 28dp 宽，“一大包”放不下，也点不准。
+    const half = Math.floor((size.width - 2 * s(PADDING_X) - s(6)) / 2);
+    const amounts = weeAmountChips(s, p, shown, half, pending, s(32));
+    return (
+      <Card
+        s={s}
+        background={p.card}
+        link={eventLink(shown.eventId)}
+        label={t().widgetUi.tapToEdit(shown.title)}
+      >
+        <Header s={s} view={view} p={p} dot={p.okDot} ink={p.ink} right={count} />
+        <Txt
+          text={`${t().widgetUi.logged(shown.title)} ${formatClock(shown.at)}`}
+          maxLines={1}
+          truncate="END"
+          style={{ fontSize: s(11), color: p.okText }}
+        />
+        <FlexWidget style={{ width: 'match_parent', flexDirection: 'column', flexGap: s(6) }}>
+          <Row s={s}>{amounts.slice(0, 2)}</Row>
+          <Row s={s}>{amounts.slice(2)}</Row>
+        </FlexWidget>
+        <Txt
+          text={t().widgetUi.weeAmountHint}
+          maxLines={1}
+          truncate="END"
+          style={{ fontSize: s(11), color: p.muted }}
+        />
+      </Card>
+    );
+  }
   if (shown) {
+    const details = shown.followUp === 'details';
     return (
       <Card
         s={s}
@@ -909,13 +988,13 @@ function DiaperCard({ s, view, p, ids, shown, pending }: CardProps) {
           label={t().widgetUi.logged(shown.title)}
           labelColor={p.okText}
           time={formatClock(shown.at)}
-          sub={t().widgetUi.fixHint}
+          sub={details ? t().widgetUi.detailsInApp : t().widgetUi.fixHint}
           ink={p.ink}
           muted={p.muted}
         />
         <Button
           s={s}
-          text={t().widgetUi.editOrUndo}
+          text={details ? t().widgetUi.addDetailsOrUndo : t().widgetUi.editOrUndo}
           background={p.okButton}
           color={p.white}
           link={eventLink(shown.eventId)}
@@ -1146,9 +1225,33 @@ function QuickCard({ s, view, p, ids, shown, size, pending }: CardProps) {
       />
     );
 
-  const chips = (
-    <Row s={s}>{[feedChip, ...diaperChips(s, p, ids, shown, pending, chipHeight), sleepChip]}</Row>
-  );
+  // 刚记好尿尿：整排换成“已记好 / 修改”和四个尿量，点一个或者过一会儿换回来。
+  // 五个按钮按 1.35 : 1 : 1 : 1 : 1 分宽度，和平时那一排一样；两格高时左右留得多。
+  const quickUnit = (size.width - 2 * s(row ? 8 : PADDING_X) - 4 * s(6)) / 5.35;
+  const chips =
+    shown?.followUp === 'weeAmount' ? (
+      <Row s={s}>
+        {[
+          <Chip
+            s={s}
+            rawHeight={chipHeight}
+            key="done"
+            width={Math.floor(quickUnit * 1.35)}
+            top={<SmallText s={s} text={t().widgetUi.chipDone} color={p.white} />}
+            text={t().widgetUi.chipEdit}
+            background={p.okButton}
+            color={p.white}
+            link={eventLink(shown.eventId)}
+            label={t().widgetUi.tapToEdit(shown.title)}
+          />,
+          ...weeAmountChips(s, p, shown, Math.floor(quickUnit), pending, chipHeight),
+        ]}
+      </Row>
+    ) : (
+      <Row s={s}>
+        {[feedChip, ...diaperChips(s, p, ids, shown, pending, chipHeight), sleepChip]}
+      </Row>
+    );
   if (row) {
     return (
       <Card

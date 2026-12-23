@@ -60,6 +60,16 @@ interface SheetApi {
   replace(title: string, render: () => ReactNode): void;
   /** 只改标题，弹层内容不动。 */
   setTitle(title: string): void;
+  /**
+   * 右上角的字，默认是“取消”。弹层里已经写下记录、弹层还开着时换成“关闭”：
+   * 这时再写“取消”，会被当成不记这一条。传 null 换回默认的。
+   */
+  setCloseLabel(label: string | null): void;
+  /**
+   * 固定在弹层底部、不跟着内容滚动的一块（主按钮）。内容比屏幕高时主按钮不能被挤到要往下滑才看得到。
+   * 只给当前这个弹层，换一个弹层就没有了。传 null 去掉。
+   */
+  setFooter(render: (() => ReactNode) | null): void;
   /** 直接关掉，不问。保存成功后、弹层自己的按钮用这个。 */
   close(): void;
   /** 弹层里有没有还没保存的内容，见 `useUnsavedGuard`。 */
@@ -97,6 +107,8 @@ interface SheetState {
   title: string;
   render: () => ReactNode;
   key: number;
+  closeLabel?: string;
+  footer?: () => ReactNode;
 }
 
 function SheetLayer({
@@ -260,9 +272,9 @@ function SheetLayer({
                     hitSlop={12}
                     testID="sheet-cancel"
                     accessibilityRole="button"
-                    accessibilityLabel={t().common.cancel}
+                    accessibilityLabel={sheet.closeLabel ?? t().common.cancel}
                   >
-                    <Text style={s.cancel}>{t().common.cancel}</Text>
+                    <Text style={s.cancel}>{sheet.closeLabel ?? t().common.cancel}</Text>
                   </Pressable>
                 </View>
               </View>
@@ -275,6 +287,7 @@ function SheetLayer({
             >
               <Fragment key={sheet.key}>{sheet.render()}</Fragment>
             </ScrollView>
+            {sheet.footer ? <View style={s.sheetFooter}>{sheet.footer()}</View> : null}
           </Animated.View>
           {confirming ? <DiscardConfirm onDiscard={onDiscard} onKeep={onKeep} /> : null}
         </>
@@ -579,6 +592,20 @@ export function SheetProvider({ children }: { children: ReactNode }) {
           current && current.title !== title ? { ...current, title } : current,
         );
       },
+      setCloseLabel(label) {
+        setSheet((current) => {
+          if (!current || (current.closeLabel ?? null) === label) return current;
+          const { closeLabel: _closeLabel, ...rest } = current;
+          return label === null ? rest : { ...rest, closeLabel: label };
+        });
+      },
+      setFooter(render) {
+        setSheet((current) => {
+          if (!current) return current;
+          const { footer: _footer, ...rest } = current;
+          return render === null ? rest : { ...rest, footer: render };
+        });
+      },
       close,
       setUnsaved,
     }),
@@ -633,6 +660,8 @@ const s = themedStyles(() => ({
   title: { flexShrink: 1, fontFamily: fonts.serifBold, fontSize: 20, color: colors.ink },
   cancel: { fontSize: 13, color: colors.muted, padding: 4 },
   sheetBody: { gap: 16 },
+  // 上面一条细线：内容滚到按钮后面去的时候看得出按钮是固定的。
+  sheetFooter: { gap: 12, paddingTop: 14, borderTopWidth: 1, borderTopColor: colors.rule },
   behind: { flex: 1 },
   discard: { paddingTop: 26, gap: 12 },
   discardBody: { fontSize: 13, lineHeight: 21, color: colors.muted, marginBottom: 4 },

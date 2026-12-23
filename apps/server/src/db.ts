@@ -329,6 +329,13 @@ export const migrations: readonly string[] = [
   CREATE INDEX records_babies ON records(family_id) WHERE collection = 'baby';
   ALTER TABLE shares ADD COLUMN baby_id UUID;
   `,
+  // 记录带的照片（换尿布的便便照片）：新的文件范围 record。跟着记录的权限走，只看回忆的家人拿不到，
+  // 不进分享页，不走公开 CDN（判断在 shared 的 canReadMediaScope、isPublicMediaScope）。
+  `
+  ALTER TABLE media DROP CONSTRAINT media_scope_check;
+  ALTER TABLE media ADD CONSTRAINT media_scope_check
+    CHECK (scope IN ('memory', 'document', 'avatar', 'personal', 'record'));
+  `,
 ];
 
 export interface ConnectOptions extends Partial<DbConfig> {

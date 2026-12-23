@@ -15,6 +15,7 @@ import {
   type WidgetView,
   widgetAvatarKey,
   widgetBabyId,
+  withDiaperDetail,
 } from '@xiaodouya/shared';
 import * as Crypto from 'expo-crypto';
 import { AppState, Platform } from 'react-native';
@@ -38,8 +39,10 @@ import { readWidgetPrefs } from './prefs';
 import { createQueue } from './queue';
 import {
   buttonOf,
+  type RecordButton,
   renderWidgetFor,
   type ShownWidgetView,
+  type WidgetFeedback,
   type WidgetIds,
   type WidgetName,
   type WidgetSize,
@@ -52,6 +55,11 @@ const REFRESH_DEBOUNCE_MS = 800;
  * 够发现点错了去撤销；更长的话真的要接着记下一次时还得等。超过之后再点就是新的一条。
  */
 const FEEDBACK_MS = 5_000;
+/**
+ * 刚记好尿尿后，按钮换成尿量停留多久。要看清四个选项再点一个，5 秒不够；
+ * 也不能更长：这段时间快捷记录上点不到喂奶和睡眠，后台任务的上限也只有 30 秒。
+ */
+const WEE_AMOUNT_MS = 10_000;
 /** 后台任务的上限是 30 秒，同步不能占满。 */
 const SYNC_LIMIT_MS = 15_000;
 
@@ -260,17 +268,33 @@ const diaperTitle = (kind: DiaperKind) =>
 
 /** “已记好 · …”后面的那几个字。写入之后再取，喂奶的奶量就是刚记下的这条。 */
 function feedbackTitle(action: WidgetAction, view: WidgetView, data: EventData): string {
+  // 尿布带上已经选的细节：`尿尿 · 两泡`。
+  if (data.type === 'diaper') return withDiaperDetail(diaperTitle(data.kind), data);
   // 亲喂写的就是这条记录本身：`亲喂中 · 右侧`、`亲喂 左 12 分 · 右 8 分`，和时间线一样。
   if (action.type === 'breastStart' || action.type === 'breastEnd') {
     return describeEvent(data, Date.now(), view.kind === 'ready' ? view.units : undefined);
   }
   if (action.type === 'sleepStart') return t().widgetUi.fellAsleep;
   if (action.type === 'sleepEnd') return t().widgetUi.awake;
-  if (action.type === 'diaper') return diaperTitle(action.kind);
   // 刚记下的就是一键记的那条瓶喂，奶量和按钮上的一样。
   return view.kind === 'ready' && view.quickFeedAmount
     ? t().domain.events.feed(view.quickFeedAmount)
     : t().records.logged;
+}
+
+/**
+ * 刚记好之后小工具上接着能做什么：尿尿可以直接选尿了多少；便便和都有的颜色、性状、照片
+ * 选项太多，小工具上放不下够大的按钮，提示去 App 里补。选完尿量就没有下一步了。
+ */
+function feedbackFollowUp(action: WidgetAction): WidgetFeedback['followUp'] {
+  if (action.type !== 'diaper') return undefined;
+  return action.kind === 'wee' ? 'weeAmount' : 'details';
+}
+
+/** 变绿的是哪个按钮。选尿量改的是刚记的那条尿布：变绿的还是那个尿布按钮。 */
+function feedbackButton(action: WidgetAction, data: EventData): RecordButton {
+  if (data.type === 'diaper') return data.kind;
+  return action.type === 'sleepStart' || action.type === 'sleepEnd' ? 'sleep' : 'feed';
 }
 
 /** 刚记好的钟点：结束睡眠和结束亲喂写的是结束的时间。 */
@@ -298,11 +322,11 @@ export async function handleWidgetClick(
     props.renderWidget(renderCurrent(name, lastView, props.widgetInfo));
   }
   let core: CoreServices;
-  let plan: WidgetPlan;
+  let done: { plan: WidgetPlan; shown?: WidgetFeedback; shownMs: number };
   try {
     core = await getCoreServices();
     const { session } = await readSession(core);
-    plan = await queue(async () => {
+    done = await queue(async () => {
       const result = await runWidgetAction(
         action,
         core.store,
@@ -312,36 +336,36 @@ export async function handleWidgetClick(
       );
       pending.finish(name, action);
       const view = await loadWidgetView(core);
-      if (result.kind === 'write') {
-        feedback.set(
-          name,
-          {
-            eventId: result.id,
-            title: feedbackTitle(action, view, result.data),
-            at: feedbackAt(result.data),
-            button: buttonOf(action),
-          },
-          Date.now(),
-        );
-      }
       if (result.kind !== 'write') {
         // 没有写入（重复点击、状态已经变了、没有权限）：只把显示更新成现在的真实状态。
         props.renderWidget(renderCurrent(name, view, props.widgetInfo));
+        return { plan: result, shownMs: FEEDBACK_MS };
       }
-      return result;
+      const followUp = feedbackFollowUp(action);
+      const shown: WidgetFeedback = {
+        eventId: result.id,
+        title: feedbackTitle(action, view, result.data),
+        at: feedbackAt(result.data),
+        button: feedbackButton(action, result.data),
+        ...(followUp ? { followUp } : {}),
+      };
+      const shownMs = followUp === 'weeAmount' ? WEE_AMOUNT_MS : FEEDBACK_MS;
+      feedback.set(name, shown, Date.now(), shownMs);
+      return { plan: result, shown, shownMs };
     });
   } catch (error) {
     // 没写成：放开按钮，下一次点击要能记上。重画交给 taskHandler。
     pending.finish(name, action);
     throw error;
   }
-  if (plan.kind !== 'write') return;
+  const { shown, shownMs } = done;
+  if (!shown) return;
   await refreshWidgets(core);
   // 提示到点就撤回，不等后台同步结束（弱网或离线时同步要等满 15 秒）；
   // 但仍然等两者都结束再退出后台任务，保证同步不会被系统提前收走。
-  const clearAfterFeedback = delay(FEEDBACK_MS).then(() =>
+  const clearAfterFeedback = delay(shownMs).then(() =>
     queue(async () => {
-      if (feedback.clearIf(name, plan.id)) await renderAll(core);
+      if (feedback.clearIf(name, shown)) await renderAll(core);
     }).catch(() => {}),
   );
   await Promise.all([clearAfterFeedback, syncInBackground(core).catch(() => {})]);

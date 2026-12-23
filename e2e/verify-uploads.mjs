@@ -84,9 +84,22 @@ if (expected('preview')) {
     '没有回忆预览',
   );
 }
+// 流程 02d：换尿布的便便照片，范围是 record，和回忆的照片一样有缩略图和预览。
+if (expected('record')) {
+  for (const variant of ['original', 'thumb', 'preview']) {
+    need(
+      rows.some((r) => r.scope === 'record' && r.variant === variant),
+      `没有换尿布照片的 ${variant}`,
+    );
+  }
+}
+for (const row of rows.filter((r) => r.scope === 'record')) {
+  need(row.mime.startsWith('image/'), `${row.object_key} 不是图片`);
+  need(!row.owner_id, `${row.object_key} 不该有主人，它跟着记录的权限走`);
+}
 // 这组有多少预览就查多少：证件和头像不做预览，视频也不做。
 for (const row of rows.filter((r) => r.variant === 'preview')) {
-  need(row.scope === 'memory', `${row.object_key} 不该有预览`);
+  need(row.scope === 'memory' || row.scope === 'record', `${row.object_key} 不该有预览`);
   need(row.mime === 'image/jpeg', `${row.object_key} 预览不是 JPEG`);
   const original = rows.find((r) => r.id === row.id && r.variant === 'original');
   need(original?.mime.startsWith('image/'), `${row.object_key} 不是照片的预览`);
