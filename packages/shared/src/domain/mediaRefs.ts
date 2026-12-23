@@ -30,14 +30,22 @@ export function documentCover(
 }
 
 /**
- * 记录里的文件引用只有这三处：回忆的 media、证件的 files、宝宝的头像。
+ * 记录里的文件引用只有这四处：回忆的 media、证件的 files、宝宝的头像、换尿布的 photos。
  * 取消上传时要把引用拿掉，否则别的设备上会一直是个打不开的占位。
  */
 export function mediaRefsIn(collection: Collection, data: unknown): MediaRef[] {
-  const d = data as { media?: MediaRef[]; files?: MediaRef[]; avatar?: MediaRef };
+  const d = data as {
+    type?: string;
+    media?: MediaRef[];
+    files?: MediaRef[];
+    avatar?: MediaRef;
+    photos?: MediaRef[];
+  };
   if (collection === 'moment') return d.media ?? [];
   if (collection === 'document') return d.files ?? [];
   if (collection === 'baby') return d.avatar ? [d.avatar] : [];
+  // `event` 集合里还有奶粉、小金库这些，只有换尿布带照片。
+  if (collection === 'event' && d.type === 'diaper') return d.photos ?? [];
   return [];
 }
 
@@ -59,6 +67,12 @@ export function withoutMedia<D>(
   if (collection === 'document') {
     const files = (record.files as MediaRef[]).filter((ref) => !ids.has(ref.id));
     return { ...record, files } as D;
+  }
+  if (collection === 'event') {
+    const photos = (record.photos as MediaRef[]).filter((ref) => !ids.has(ref.id));
+    // 没有照片时不留空数组，和没拍过照的记录一样。
+    const { photos: _photos, ...rest } = record;
+    return (photos.length > 0 ? { ...rest, photos } : rest) as D;
   }
   const { avatar: _avatar, ...rest } = record;
   return rest as D;

@@ -53,6 +53,27 @@ const eventBase = {
 export const diaperKinds = ['wee', 'poo', 'both'] as const;
 export type DiaperKind = (typeof diaperKinds)[number];
 
+/**
+ * 换尿布的细节，都是选填（月嫂日记里常见的写法：尿了几泡，便便的颜色、性状、奶瓣）。只记录，不判断正常不正常。
+ * 规则和文字在 `domain/diaper.ts`。
+ */
+export const weeAmounts = ['one', 'two', 'three', 'full'] as const;
+export type WeeAmount = (typeof weeAmounts)[number];
+/** 便便的底色。墨绿是叠加在上面的，单独记在 `pooGreen`；整泡都是墨绿时没有底色。 */
+export const pooColors = ['golden', 'earthy'] as const;
+export type PooColor = (typeof pooColors)[number];
+/** 墨绿占多少。`some` 是有墨绿但没选占多少。 */
+export const pooGreens = ['some', 'fifth', 'quarter', 'third', 'half', 'all'] as const;
+export type PooGreen = (typeof pooGreens)[number];
+export const pooTextures = ['runny', 'mushy'] as const;
+export type PooTexture = (typeof pooTextures)[number];
+export const pooCurdAmounts = ['few', 'many'] as const;
+export type PooCurds = (typeof pooCurdAmounts)[number];
+export const pooCurdSizes = ['millet', 'rice'] as const;
+export type PooCurdSize = (typeof pooCurdSizes)[number];
+/** 一次换尿布最多拍几张。只是界面上的限制，记录能放的见 `MAX_MEDIA_PER_RECORD`。 */
+export const MAX_DIAPER_PHOTOS = 3;
+
 export const milkTypes = ['formula', 'breast', 'mixed'] as const;
 export type MilkType = (typeof milkTypes)[number];
 
@@ -119,7 +140,23 @@ export const EventData = z.discriminatedUnion('type', [
     /** 亲喂结束的时间。亲喂没有它就是还在计时，和睡眠一样。 */
     endAt: timestamp.optional().catch(undefined),
   }),
-  z.looseObject({ ...eventBase, type: z.literal('diaper'), kind: z.enum(diaperKinds) }),
+  z.looseObject({
+    ...eventBase,
+    type: z.literal('diaper'),
+    kind: z.enum(diaperKinds),
+    // 旧记录和小工具一键记的没有这些字段。都带 catch：以后多出来的选项不能让换尿布从时间线消失。
+    weeAmount: z.enum(weeAmounts).optional().catch(undefined),
+    pooColor: z.enum(pooColors).optional().catch(undefined),
+    pooGreen: z.enum(pooGreens).optional().catch(undefined),
+    pooTexture: z.enum(pooTextures).optional().catch(undefined),
+    pooCurds: z.enum(pooCurdAmounts).optional().catch(undefined),
+    pooCurdSize: z.enum(pooCurdSizes).optional().catch(undefined),
+    /**
+     * 便便的照片（文件的 scope 是 `record`）。不带 catch：读不懂时整条记录留着不显示，
+     * 带了的话这一版保存时会把引用丢掉，文件 30 天后就被清理了。
+     */
+    photos: z.array(MediaRef).max(MAX_MEDIA_PER_RECORD).optional(),
+  }),
   /**
    * 吸奶（issue #104）：记的是大人吸了多少，不是宝宝吃了多少。不算喂奶次数，不进下次喂奶估算、奶粉营养和趋势，
    * 分享页也不发。旧版 App 校验不过，保留但不显示，见 docs/ARCHITECTURE.md 的“吸奶”。
@@ -473,15 +510,24 @@ export function canWriteCollection(role: Role, _collection: Collection): boolean
 
 /**
  * `personal` 是家人自己的证件里的文件（F-137），只有本人和本人选的家人能取链接，见 canReadOwnedMedia。
- * 旧服务端不认识它，会拒绝上传：服务端要先于新版 App 部署。
+ * `record` 是记录带的照片（换尿布的便便照片）：跟着记录的权限走，只看回忆的家人拿不到。
+ * 旧服务端不认识新的范围，会拒绝上传：服务端要先于新版 App 部署。
  */
-export const mediaScopes = ['memory', 'document', 'avatar', 'personal'] as const;
+export const mediaScopes = ['memory', 'document', 'avatar', 'personal', 'record'] as const;
 export const MediaScope = z.enum(mediaScopes);
 export type MediaScope = z.infer<typeof MediaScope>;
 
 /** 只看角色。私人证件的文件还要按本人的设置判断，见 canReadOwnedMedia。 */
 export function canReadMediaScope(role: Role, scope: MediaScope): boolean {
-  return role !== 'viewer' || (scope !== 'document' && scope !== 'personal');
+  return role !== 'viewer' || (scope !== 'document' && scope !== 'personal' && scope !== 'record');
+}
+
+/**
+ * 能不能走存储的公开地址（CDN）。公开地址不过期也不看是谁，只能给全家都能看的文件用：
+ * 证件不行，记录的照片也不行（只看回忆的家人不能看，角色变了之后旧链接也要失效）。
+ */
+export function isPublicMediaScope(scope: MediaScope): boolean {
+  return scope === 'memory' || scope === 'avatar';
 }
 
 /** 证件类的文件：宝宝的和家人自己的。链接有效期、不走 CDN、缩略图大小都一样。 */
@@ -652,7 +698,7 @@ export type MediaVariant = z.infer<typeof MediaVariant>;
 export function isAllowedMime(mime: string, scope: MediaScope): boolean {
   const lower = mime.toLowerCase();
   if (isDocumentScope(scope)) return lower.startsWith('image/') || lower === 'application/pdf';
-  if (scope === 'avatar') return lower.startsWith('image/');
+  if (scope === 'avatar' || scope === 'record') return lower.startsWith('image/');
   return lower.startsWith('image/') || lower.startsWith('video/') || lower.startsWith('audio/');
 }
 

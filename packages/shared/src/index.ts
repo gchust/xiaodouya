@@ -5,6 +5,7 @@ export * from './domain/babies';
 export * from './domain/breastfeeding';
 export * from './domain/clock';
 export * from './domain/deleteConfirm';
+export * from './domain/diaper';
 export * from './domain/edit';
 export * from './domain/events';
 export * from './domain/feeding';
