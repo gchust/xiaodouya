@@ -179,6 +179,9 @@ describe('刚记好换尿布（F-200）', () => {
         amount,
       })),
     );
+    // 四个按钮一样宽：字数不一样（`三泡`、`一大包`），按 flex 分会不一样宽。
+    const widths = nodes.filter((n) => n.props.clickAction === 'RECORD').map((n) => n.props.width);
+    expect(widths).toEqual([61, 61, 61, 61]);
     // 没有“过了多久”的时钟：这时写的是刚记好的钟点。
     expect(clocks(nodes)).toHaveLength(0);
   });
@@ -239,6 +242,12 @@ describe('刚记好换尿布（F-200）', () => {
     const nodes = logged([fed, wee], asking, 'QuickWidget', 62);
     expect(texts(nodes)).toEqual(['已记好', '修改', '一泡', '两泡', '三泡', '一大包']);
     expect(actions(nodes)).toHaveLength(4);
+    const widths = nodes.filter((n) => n.props.clickAction === 'RECORD').map((n) => n.props.width);
+    expect(new Set(widths).size).toBe(1);
+    // 五个按钮加四个间隔正好放进一排（左右各留 8）。
+    expect(
+      Number(widths[0]) * 4 + Math.floor(Number(widths[0]) * 1.35) + 4 * 6,
+    ).toBeLessThanOrEqual(320 - 16);
   });
 
   it('快捷记录：便便记好后只有被点的按钮变绿，写“补细节”', () => {

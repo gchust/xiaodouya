@@ -420,6 +420,7 @@ function Chip({
   link,
   label,
   flex = 1,
+  width,
   mono,
   pending,
 }: {
@@ -435,6 +436,11 @@ function Chip({
   link?: string;
   label: string;
   flex?: number;
+  /**
+   * 写死的宽度（dp），给了就不按 `flex` 分。`flex` 分的是放完字以后剩下的宽度，字数不一样的按钮
+   * 会不一样宽（`三泡` 和 `一大包` 并排，模拟器上差了 30 多像素）。
+   */
+  width?: number;
   mono?: boolean;
   pending?: WidgetButton;
 }) {
@@ -444,7 +450,7 @@ function Chip({
       {...click(action, link)}
       accessibilityLabel={label}
       style={{
-        flex,
+        ...(width === undefined ? { flex } : { width }),
         height: rawHeight ?? s(46),
         flexDirection: 'column',
         alignItems: 'center',
@@ -526,6 +532,8 @@ function weeAmountChips(
   s: Scale,
   p: WidgetPalette,
   shown: WidgetFeedback,
+  /** 每个按钮的宽度（dp）。四个按钮字数不一样，要写死才一样宽，见 `Chip`。 */
+  width: number,
   pending?: WidgetButton,
   rawHeight?: number,
 ): ReactElement[] {
@@ -534,6 +542,7 @@ function weeAmountChips(
     <Chip
       s={s}
       rawHeight={rawHeight}
+      width={width}
       key={amount}
       text={text[amount]}
       background={p.chip}
@@ -925,7 +934,7 @@ function SleepCard({ s, view, p, ids, shown, pending }: CardProps) {
   );
 }
 
-function DiaperCard({ s, view, p, ids, shown, pending }: CardProps) {
+function DiaperCard({ s, view, p, ids, shown, size, pending }: CardProps) {
   const count = (
     <Txt
       text={t().widgetUi.diapersToday(view.today.diapers)}
@@ -935,7 +944,8 @@ function DiaperCard({ s, view, p, ids, shown, pending }: CardProps) {
   );
   if (shown?.followUp === 'weeAmount') {
     // 两行两列：一行放四个的话，一格只有 28dp 宽，“一大包”放不下，也点不准。
-    const amounts = weeAmountChips(s, p, shown, pending, s(32));
+    const half = Math.floor((size.width - 2 * s(PADDING_X) - s(6)) / 2);
+    const amounts = weeAmountChips(s, p, shown, half, pending, s(32));
     return (
       <Card
         s={s}
@@ -1216,6 +1226,8 @@ function QuickCard({ s, view, p, ids, shown, size, pending }: CardProps) {
     );
 
   // 刚记好尿尿：整排换成“已记好 / 修改”和四个尿量，点一个或者过一会儿换回来。
+  // 五个按钮按 1.35 : 1 : 1 : 1 : 1 分宽度，和平时那一排一样；两格高时左右留得多。
+  const quickUnit = (size.width - 2 * s(row ? 8 : PADDING_X) - 4 * s(6)) / 5.35;
   const chips =
     shown?.followUp === 'weeAmount' ? (
       <Row s={s}>
@@ -1224,7 +1236,7 @@ function QuickCard({ s, view, p, ids, shown, size, pending }: CardProps) {
             s={s}
             rawHeight={chipHeight}
             key="done"
-            flex={1.35}
+            width={Math.floor(quickUnit * 1.35)}
             top={<SmallText s={s} text={t().widgetUi.chipDone} color={p.white} />}
             text={t().widgetUi.chipEdit}
             background={p.okButton}
@@ -1232,7 +1244,7 @@ function QuickCard({ s, view, p, ids, shown, size, pending }: CardProps) {
             link={eventLink(shown.eventId)}
             label={t().widgetUi.tapToEdit(shown.title)}
           />,
-          ...weeAmountChips(s, p, shown, pending, chipHeight),
+          ...weeAmountChips(s, p, shown, Math.floor(quickUnit), pending, chipHeight),
         ]}
       </Row>
     ) : (
