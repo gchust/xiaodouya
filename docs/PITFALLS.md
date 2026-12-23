@@ -391,6 +391,8 @@
   - 任务有没有跑看 logcat 的 `WM-WorkerWrapper: Worker result ... PendingSyncWorker`，冷启动看 `ActivityManager: Start proc ... for service {...SystemJobService}`。
 - **测试里用 `as` 造出来的假数据，类型多了必填字段也不会报错，要到运行时才炸。** `UploadRecords` 加了 `events`（F-200），`uploadControl.test.ts` 的 `records()` 是 `{ moments: [], documents: [], babies: [], ...over } as …`，类型检查全过，跑起来 6 条 `Cannot read properties of undefined (reading 'map')`。给共用的类型加必填字段后，除了看类型检查，还要搜一遍测试里造这个类型的地方。
 - **Maestro 看得见弹层后面的页面。** 弹层开着时后面的页面对读屏隐藏了，但 Maestro 的 `assertVisible`、`tapOn` 照样能匹配到后面时间线上的字：流程 02d 里 `完成` 没点上（被 Toast 盖住），下一步“时间线上出现了这一行”却通过了，再下一步点这一行其实点在弹层上，到第三步才失败，离真正出错的地方隔了两步。点了收起弹层的按钮之后，先等弹层里的元素消失（`extendedWaitUntil: notVisible`）再断言后面的页面。
+- **时间线上的行在哪里，取决于记录有没有跨分钟；流程里点靠下的行之前先等 Toast 消失。** 相邻两行不在同一分钟时中间多一行间隔的字（F-175），下面的行往下推约 40dp。流程 01a 点 `醒了` 之后马上点时间线最下面的睡眠行：喂奶和尿布在同一分钟时这一行在 Toast 上面，跨了分钟就被推到 Toast 后面，点在 Toast 上，记录打不开。F-200 给尿布那一段加了几步，两条记录隔得更久，跨分钟更常见：PR #162 的 CI 通过，合并后 `main` 的 run 51384214158 在这里失败。点 Toast 可能盖住的行之前先 `extendedWaitUntil: notVisible: { id: toast }`。改流程时多加的步骤也会改变后面记录的时间，本地过了几遍不说明不会跨分钟。
+
 
 ## 并行开发
 

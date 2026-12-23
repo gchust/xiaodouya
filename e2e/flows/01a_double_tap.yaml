@@ -98,6 +98,11 @@ appId: com.gchust.xiaodouya
     visible:
       text: 睡了.*
     timeout: 15000
+# 等“醒了 · 这次睡了…”的提示消失再点：睡眠是最下面一行，喂奶和尿布跨了分钟时中间多一行间隔，
+# 这一行被推到提示后面，点下去落在提示上，记录打不开（main 的 run 51384214158 就是这样失败的）。
+- extendedWaitUntil:
+    notVisible: { id: toast }
+    timeout: 10000
 - tapOn:
     text: 睡了.*
 - tapOn: { id: event-delete }
