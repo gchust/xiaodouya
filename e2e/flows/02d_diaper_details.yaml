@@ -1,0 +1,162 @@
+# 换尿布的细节：点一下「尿尿 / 便便 / 都有」就已经记好，弹层不关，下面是选填的细节，点一个存一个。
+# 尿尿选尿量；便便选颜色（金黄、土黄，墨绿叠加并选占多少）、性状、奶瓣和大小，还能拍照。
+# 拍照用内置样例（证件照那张 600×400 的图），verify-uploads.mjs 核对它的原图、缩略图和预览都传到了，范围是 record。
+# 放在 02 后面：02 留下一条「换尿布 · 尿尿」，所以这里的几条都靠细节那行小字来认。测试用的记录最后删掉。
+appId: com.gchust.xiaodouya
+---
+- launchApp
+- extendedWaitUntil:
+    visible: { id: today-screen }
+    timeout: 30000
+- runFlow: { file: ../helpers/timeline-tab.yaml, env: { TAB: diaper } }
+- scrollUntilVisible:
+    element: { id: action-diaper }
+    direction: UP
+
+# ─── 点错了，不记这次：记录拿掉，撤销能回来 ─────────────
+- tapOn: { id: action-diaper }
+- assertVisible: 点一下就记好了，之后可以补充细节。
+- tapOn: { id: diaper-poo }
+- extendedWaitUntil:
+    visible: { id: diaper-logged, text: 已记好 · 便便 }
+    timeout: 10000
+# 已经记好了，右上角不再写“取消”。
+- assertVisible: { id: sheet-cancel, text: 关闭 }
+- tapOn: { id: diaper-not-this }
+- assertVisible: ".*没有记这次换尿布.*"
+- assertNotVisible: 换尿布 · 便便
+- tapOn: { id: toast-undo }
+- extendedWaitUntil:
+    visible: 换尿布 · 便便
+    timeout: 10000
+- tapOn: 换尿布 · 便便
+- tapOn: { id: event-delete }
+- tapOn: { id: delete-sheet-confirm }
+- extendedWaitUntil:
+    notVisible: 换尿布 · 便便
+    timeout: 15000
+
+# ─── 尿尿：记好之后选尿量，再点一次取消 ─────────────────
+- scrollUntilVisible:
+    element: { id: action-diaper }
+    direction: UP
+- tapOn: { id: action-diaper }
+- tapOn: { id: diaper-wee }
+- extendedWaitUntil:
+    visible: { id: diaper-logged, text: 已记好 · 尿尿 }
+    timeout: 10000
+- tapOn: { id: diaper-wee-two }
+- assertVisible: { id: diaper-logged, text: 已记好 · 尿尿 · 两泡 }
+- tapOn: { id: diaper-wee-two }
+- assertVisible: { id: diaper-logged, text: 已记好 · 尿尿 }
+- tapOn: { id: diaper-wee-full }
+- assertVisible: { id: diaper-logged, text: 已记好 · 尿尿 · 一大包 }
+- takeScreenshot: .artifacts/e2e-02d-wee
+- tapOn: { id: diaper-done }
+# 弹层后面的时间线 Maestro 也看得见，先确认弹层真的收起来了。
+- extendedWaitUntil:
+    notVisible: { id: diaper-done }
+    timeout: 10000
+- assertVisible: ".*已记录 · 换尿布 · 尿尿.*"
+- extendedWaitUntil:
+    visible: "一大包 · .*"
+    timeout: 15000
+
+# ─── 便便：颜色、墨绿占多少、性状、奶瓣和大小、拍照 ───────
+- tapOn: { id: action-diaper }
+- tapOn: { id: diaper-poo }
+- extendedWaitUntil:
+    visible: { id: diaper-logged, text: 已记好 · 便便 }
+    timeout: 10000
+- tapOn: { id: diaper-color-golden }
+- tapOn: { id: diaper-green }
+- assertVisible: { id: diaper-logged, text: 已记好 · 便便 · 金黄带墨绿 }
+- tapOn: { id: diaper-share-quarter }
+- assertVisible: { id: diaper-logged, text: "已记好 · 便便 · 金黄，墨绿约 1/4" }
+- takeScreenshot: .artifacts/e2e-02d-poo-color
+- scrollUntilVisible:
+    element: { id: diaper-texture-mushy }
+- tapOn: { id: diaper-texture-mushy }
+- scrollUntilVisible:
+    element: { id: diaper-curds-few }
+- tapOn: { id: diaper-curds-few }
+- scrollUntilVisible:
+    element: { id: diaper-size-millet }
+- tapOn: { id: diaper-size-millet }
+- scrollUntilVisible:
+    element: { id: diaper-photo-camera }
+- tapOn: { id: diaper-photo-camera }
+- extendedWaitUntil:
+    visible: { id: diaper-photo-0 }
+    timeout: 15000
+- takeScreenshot: .artifacts/e2e-02d-poo-photo
+- scrollUntilVisible:
+    element: { id: diaper-done }
+- tapOn: { id: diaper-done }
+# 弹层后面的时间线 Maestro 也看得见，先确认弹层真的收起来了。
+- extendedWaitUntil:
+    notVisible: { id: diaper-done }
+    timeout: 10000
+- extendedWaitUntil:
+    visible: "金黄，墨绿约 1/4 · 糊状 · 奶瓣少（小米大小） · 1 张照片 · .*"
+    timeout: 15000
+- takeScreenshot: .artifacts/e2e-02d-timeline
+
+# ─── 时间线上不露出照片，点开这条才看到，点缩略图全屏看 ────
+- tapOn: "金黄，墨绿约 1/4 · 糊状 · 奶瓣少（小米大小） · 1 张照片 · .*"
+- assertVisible:
+    id: event-detail
+    text: ".*金黄，墨绿约 1/4 · 糊状 · 奶瓣少（小米大小） · 1 张照片.*"
+- takeScreenshot: .artifacts/e2e-02d-detail
+- tapOn: { id: diaper-photo-open-0 }
+- extendedWaitUntil:
+    visible: { id: viewer-screen }
+    timeout: 10000
+- takeScreenshot: .artifacts/e2e-02d-viewer
+- tapOn: { id: viewer-close }
+- extendedWaitUntil:
+    visible: { id: today-screen }
+    timeout: 10000
+
+# ─── 修改：改成都有，选尿量，去掉墨绿，从相册再加一张，点保存 ──
+- tapOn: "金黄，墨绿约 1/4 · 糊状 · 奶瓣少（小米大小） · 1 张照片 · .*"
+- tapOn: { id: event-edit }
+- assertVisible: 修改尿布
+- tapOn: { id: diaper-both }
+- scrollUntilVisible:
+    element: { id: diaper-wee-three }
+- tapOn: { id: diaper-wee-three }
+- scrollUntilVisible:
+    element: { id: diaper-green }
+- tapOn: { id: diaper-green }
+- scrollUntilVisible:
+    element: { id: diaper-photo-album }
+- tapOn: { id: diaper-photo-album }
+- extendedWaitUntil:
+    visible: { id: diaper-photo-1 }
+    timeout: 15000
+- takeScreenshot: .artifacts/e2e-02d-edit
+- scrollUntilVisible:
+    element: { id: diaper-save }
+- tapOn: { id: diaper-save }
+- extendedWaitUntil:
+    notVisible: { id: diaper-save }
+    timeout: 10000
+- extendedWaitUntil:
+    visible: "尿尿三泡 · 便便金黄 · 糊状 · 奶瓣少（小米大小） · 2 张照片 · .*"
+    timeout: 15000
+- assertVisible: 换尿布 · 尿尿 + 便便
+
+# ─── 删掉测试用的记录 ───────────────────────────────
+- tapOn: "尿尿三泡 · 便便金黄 · 糊状 · 奶瓣少（小米大小） · 2 张照片 · .*"
+- tapOn: { id: event-delete }
+- tapOn: { id: delete-sheet-confirm }
+- extendedWaitUntil:
+    notVisible: 换尿布 · 尿尿 + 便便
+    timeout: 15000
+- tapOn: "一大包 · .*"
+- tapOn: { id: event-delete }
+- tapOn: { id: delete-sheet-confirm }
+- extendedWaitUntil:
+    notVisible: "一大包 · .*"
+    timeout: 15000

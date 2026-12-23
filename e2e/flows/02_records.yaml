@@ -27,6 +27,8 @@ appId: com.gchust.xiaodouya
 # 撤销
 - tapOn: { id: action-diaper }
 - tapOn: { id: diaper-poo }
+# 点一下就已经记好，弹层不关（下面是选填的细节）；点完成收起。
+- tapOn: { id: diaper-done }
 - assertVisible: 换尿布 · 便便
 - tapOn: { id: toast-undo }
 - assertNotVisible: 换尿布 · 便便
@@ -34,6 +36,8 @@ appId: com.gchust.xiaodouya
 - tapOn: { id: action-diaper }
 - tapOn: { id: offset-15 }
 - tapOn: { id: diaper-wee }
+- assertVisible: { id: diaper-logged }
+- tapOn: { id: diaper-done }
 - assertVisible: 换尿布 · 尿尿
 # 睡眠计时
 - tapOn: { id: action-sleep }

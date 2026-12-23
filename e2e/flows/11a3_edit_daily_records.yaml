@@ -15,6 +15,8 @@ appId: com.gchust.xiaodouya
     direction: UP
 - tapOn: { id: action-diaper }
 - tapOn: { id: diaper-poo }
+# 点一下就已经记好，弹层不关（下面是选填的细节）；点完成收起。
+- tapOn: { id: diaper-done }
 - extendedWaitUntil:
     visible: 换尿布 · 便便
     timeout: 30000

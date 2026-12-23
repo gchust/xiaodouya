@@ -44,6 +44,8 @@ appId: com.gchust.xiaodouya
     timeout: 30000
 - tapOn: { id: action-diaper }
 - tapOn: { id: diaper-both }
+# 点一下就已经记好，弹层不关（下面是选填的细节）；点完成收起。
+- tapOn: { id: diaper-done }
 - extendedWaitUntil:
     notVisible: { id: diaper-both }
     timeout: 10000
