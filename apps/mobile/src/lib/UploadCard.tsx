@@ -55,6 +55,8 @@ export function UploadCard() {
       wasActive.current = false;
       // 全部取消时什么也没传，不能说“都传好了”。
       if (progress.finishedInBatch === 0) return;
+      // 只传了记录带的照片（换尿布的便便照片）时不说：见 `announcedInBatch`。
+      if (progress.announcedInBatch === 0) return;
       toast(t().ui.allUploaded);
       // 这时候提醒快满了最有用：用户刚传完，知道是什么占了空间。读不到就算了，下次再说。
       void api
@@ -65,7 +67,14 @@ export function UploadCard() {
         })
         .catch(() => {});
     }
-  }, [progress.total, progress.failedCount, progress.finishedInBatch, toast, api]);
+  }, [
+    progress.total,
+    progress.failedCount,
+    progress.finishedInBatch,
+    progress.announcedInBatch,
+    toast,
+    api,
+  ]);
 
   const style = useAnimatedStyle(() => ({
     opacity: visible.value,

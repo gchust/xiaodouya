@@ -4,9 +4,9 @@ import {
   breastFeedState,
   checkRecordTime,
   chipsFor,
-  createTapGuard,
   defaultTemperature,
   describeEvent,
+  diaperDetailText,
   doseTimeText,
   type EventData,
   type FeedMethod,
@@ -17,16 +17,13 @@ import {
   finishBreastFeed,
   formatClock,
   formatFullDate,
-  formatMonthDay,
   formatTemperatureRange,
   formulaSnapshot,
-  guardTap,
   isCustomVaccineId,
   isOpenBreastFeed,
   lastFeedDefaults,
   lastPumpDefaults,
   medicineSuggestions,
-  mergeEdit,
   metricToSave,
   newCustomVaccineId,
   nextVaccine,
@@ -36,7 +33,6 @@ import {
   planSchedule,
   scaleFor,
   stepDisplay,
-  TAP_HOLD_MS,
   t,
   temperatureChipsFor,
   toDisplay,
@@ -46,8 +42,7 @@ import {
   vaccinesToOffer,
 } from '@xiaodouya/shared';
 import * as Crypto from 'expo-crypto';
-import * as Haptics from 'expo-haptics';
-import { type ReactNode, useCallback, useRef, useState } from 'react';
+import { type ReactNode, useState } from 'react';
 import { Pressable, useWindowDimensions, View } from 'react-native';
 import { useApp, useRecordsOf, useRegion, useUnits } from '../lib/app';
 import { doseTimestamp, editedDoseTimestamp } from '../lib/dates';
@@ -76,8 +71,12 @@ import {
   FeedMethodSwitch,
   SegmentSwitch,
 } from './breastSheets';
+import { DiaperPhotoStrip, DiaperSheet } from './diaperSheets';
 import { AddFormulaFlow, MilkChooser } from './formulaSheets';
+import { useSaveEvent } from './saveEvent';
 import { DosePlanBar, VaccinePlanForm } from './vaccineSheets';
+
+export { DiaperSheet, useSaveEvent };
 
 type EventOf<T extends EventData['type']> = Extract<EventData, { type: T }>;
 
@@ -90,56 +89,6 @@ interface SheetMode<T extends EventData['type']> {
 
 const HOUR = 3_600_000;
 
-/**
- * 所有记录弹层的保存逻辑：写入、震动、Toast、撤销。
- * 一个弹层只保存一次：写本地的这几十毫秒里、弹层收起之前，保存按钮还能点到，连点会多记一条（issue #69）。
- * 弹层每次打开都是新的一份（见 `SheetProvider`），所以挡住的只是这一次的重复点击；写失败了会放开。
- */
-export function useSaveEvent() {
-  const app = useApp();
-  const sheet = useSheet();
-  const { toast } = useFeedback();
-  const units = useUnits();
-  const guard = useRef(createTapGuard({ holdMs: TAP_HOLD_MS })).current;
-  const { label } = app;
-  return useCallback(
-    async (event: EventData, id?: string, base?: EventData) => {
-      const latest = id ? app.store.getSnapshot().events.find((e) => e.id === id)?.data : undefined;
-      // 修改沿用原来的记录人：是谁记的不因为谁改过而变。没有记录人的旧记录也不能算到修改者头上。
-      const data: EventData = id
-        ? latest
-          ? mergeEdit(base ?? latest, latest, event)
-          : event
-        : { ...event, byName: event.byName ?? label };
-      const saved = await guardTap(guard, 'save', Date.now, () => app.write('event', data, id));
-      if (!saved.ran) return;
-      const recordId = saved.value;
-      sheet.close();
-      void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
-      // 不说“已同步给妈妈”：这时只写进了这台手机，上传在后面，可能传不上去（2026-12-17）。
-      // 没传上去的时候“今天”页的同步状态和时间线会说。
-      const now = Date.now();
-      // 不是今天的记录在时间线上看不到，Toast 要说清楚记到了哪一天。
-      const day =
-        new Date(data.at).toDateString() === new Date(now).toDateString()
-          ? ''
-          : `${formatMonthDay(data.at)} `;
-      toast(
-        `${id ? t().records.saved : t().records.logged} · ${day}${describeEvent(data, now, units)}`,
-        {
-          undo: id
-            ? latest
-              ? () => void app.write('event', latest, id)
-              : undefined
-            : () => void app.remove(recordId),
-        },
-      );
-    },
-    [app, sheet, toast, label, units, guard],
-  );
-}
-
-/** 备注只在修改时才有输入框，新记录要尽量少点几下。喂奶自己有备注，体温的备注是自动生成的。 */
 function EventNote({ value, onChange }: { value: string; onChange: (next: string) => void }) {
   return (
     <SoftInput
@@ -395,80 +344,6 @@ function BottleFeed({
           )
         }
       />
-    </>
-  );
-}
-
-const diaperOptions = () =>
-  [
-    { kind: 'wee', label: t().records.diaperWet },
-    { kind: 'poo', label: t().records.diaperDirty },
-    { kind: 'both', label: t().records.diaperBoth },
-  ] as const;
-
-export function DiaperSheet({ initial, id, backfill }: SheetMode<'diaper'> = {}) {
-  const save = useSaveEvent();
-  const time = useRecordTime({ at: initial?.at, backfill });
-  const [selected, setSelected] = useState(initial?.kind);
-  const [note, setNote] = useState(initial?.note ?? '');
-  const invalid = Boolean(time.check.error);
-  const record = (kind: 'wee' | 'poo' | 'both') =>
-    void save(
-      {
-        ...initial,
-        type: 'diaper',
-        at: time.resolve(),
-        kind,
-        note: note.trim() || undefined,
-      },
-      id,
-      initial,
-    );
-  return (
-    <>
-      <RecordTimeField time={time} />
-      <View style={s.diaperRow}>
-        {diaperOptions().map(({ kind, label }) => {
-          const on = selected === kind;
-          return (
-            <PressScale
-              key={kind}
-              testID={`diaper-${kind}`}
-              accessibilityLabel={label}
-              accessibilityState={{ selected: on, disabled: invalid && !id }}
-              disabled={invalid && !id}
-              style={[s.diaperBtn, on ? s.diaperOn : null]}
-              // 新记录点一下就记好。修改时先选，和别的字段一起保存。
-              onPress={() => (id ? setSelected(kind) : record(kind))}
-            >
-              {kind === 'both' ? (
-                <View style={{ flexDirection: 'row', gap: 3 }}>
-                  <Dot color={colors.wee} size={10} />
-                  <Dot color={colors.poo} size={10} />
-                </View>
-              ) : (
-                <Dot color={kind === 'wee' ? colors.wee : colors.poo} size={14} />
-              )}
-              <Text style={s.diaperLabel}>{label}</Text>
-            </PressScale>
-          );
-        })}
-      </View>
-      {id ? (
-        <>
-          <EventNote value={note} onChange={setNote} />
-          <Button
-            testID="diaper-save"
-            label={t().common.save}
-            disabled={invalid}
-            onPress={() => {
-              if (selected) record(selected);
-            }}
-          />
-        </>
-      ) : (
-        <Muted>{t().records.oneTapHint}</Muted>
-      )}
     </>
   );
 }
@@ -1489,12 +1364,14 @@ export function EventActionsSheet({ id, event }: { id: string; event: EventData 
       <Muted testID="event-detail" style={{ fontSize: 13, lineHeight: 20 }}>
         {[
           eventTimeText(event),
+          event.type === 'diaper' ? diaperDetailText(event) : null,
           event.note,
           event.byName ? t().records.recordedBy(event.byName) : null,
         ]
           .filter(Boolean)
           .join(' · ')}
       </Muted>
+      {event.type === 'diaper' ? <DiaperPhotoStrip id={id} photos={event.photos ?? []} /> : null}
       <Button
         testID="event-edit"
         tone="outline"
@@ -1567,22 +1444,6 @@ const s = themedStyles(() => ({
   unit: { fontSize: 16 },
   mlChips: { flexDirection: 'row', gap: 8 },
   mlChip: { flex: 1, alignItems: 'center', paddingVertical: 9, borderRadius: 10 },
-  diaperRow: { flexDirection: 'row', gap: 10 },
-  // 最小高度而不是固定高度：系统大字体下文字放大，按钮跟着长高（issue #110）。
-  diaperBtn: {
-    flex: 1,
-    minHeight: 96,
-    paddingVertical: 12,
-    borderRadius: 18,
-    borderWidth: 1,
-    borderColor: colors.line,
-    backgroundColor: colors.paper,
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 8,
-  },
-  diaperOn: { borderColor: colors.ink, borderWidth: 2, backgroundColor: colors.sand },
-  diaperLabel: { fontSize: 16, color: colors.ink },
   moreGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: MORE_GAP },
   moreItem: {
     minHeight: 88,

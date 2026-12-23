@@ -209,6 +209,18 @@ describe('分片上传', () => {
     expect(queue.getProgress().finishedInBatch).toBe(2);
   });
 
+  it('记录带的照片传完不说“都传好了”，和回忆一起传时只按回忆的算', async () => {
+    const queue = new UploadQueue(new MemoryDb(), fakeTransport(fakeServer().multipart).transport);
+    await queue.enqueue([small({ scope: 'record' })]);
+    await queue.idle();
+    expect(queue.getProgress()).toMatchObject({ finishedInBatch: 1, announcedInBatch: 0 });
+
+    // 上一批结束了，这是新的一批：一张回忆的照片、一张换尿布的照片。
+    await queue.enqueue([small(), small({ scope: 'record' })]);
+    await queue.idle();
+    expect(queue.getProgress()).toMatchObject({ finishedInBatch: 2, announcedInBatch: 1 });
+  });
+
   it('断点恢复只传缺的片，以服务端说的为准', async () => {
     const server = fakeServer();
     const { transport } = fakeTransport(server.multipart);
@@ -1405,7 +1417,7 @@ describe('取消后从记录里去掉引用', () => {
     data: { title: '', text: '', at: 1, milestone: false, media, ...over },
   });
   const records = (over: Partial<Parameters<typeof cancelUploads>[1]['records']> = {}) =>
-    ({ moments: [], documents: [], babies: [], ...over }) as Parameters<
+    ({ moments: [], documents: [], babies: [], events: [], ...over }) as Parameters<
       typeof cancelUploads
     >[1]['records'];
 
@@ -1528,6 +1540,21 @@ describe('取消后从记录里去掉引用', () => {
     expect(owners.get(v)).toEqual({ kind: 'avatar' });
     // 不是当前宝宝的头像也要认得（issue #106），否则会被当成记录已经删了。
     expect(owners.get(w)).toEqual({ kind: 'avatar' });
+  });
+
+  it('换尿布的照片：取消后从那条记录里拿掉，细节和别的照片不动；反查得到是哪天的换尿布', async () => {
+    const a = randomUUID();
+    const b = randomUUID();
+    const diaper = {
+      id: 'e1',
+      data: { type: 'diaper', at: 5, kind: 'poo', pooColor: 'golden', photos: [ref(a), ref(b)] },
+    };
+    const rec = records({ events: [diaper] as never });
+    expect(uploadOwners(rec).get(a)).toEqual({ kind: 'diaper', at: 5 });
+    const d = deps(rec);
+    await cancelUploads([a], d.value);
+    expect(d.order).toEqual(['write', 'cancel']);
+    expect(d.writes).toEqual([['event', { ...diaper.data, photos: [ref(b)] }, 'e1']]);
   });
 
   it('shared 的两个函数：没有引用时返回 null', () => {

@@ -1,4 +1,4 @@
-import { formatBytes, t } from '@xiaodouya/shared';
+import { formatBytes, formatMonthDay, t } from '@xiaodouya/shared';
 import { Image } from 'expo-image';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { memo, useEffect, useMemo, useRef } from 'react';
@@ -37,6 +37,7 @@ function ownerLabel(owner: UploadOwner | undefined): string {
   if (!owner) return ui.uploadOwnerUnknown;
   if (owner.kind === 'avatar') return ui.uploadOwnerAvatar;
   if (owner.kind === 'document') return ui.uploadOwnerDocument(owner.title);
+  if (owner.kind === 'diaper') return ui.uploadOwnerDiaper(formatMonthDay(owner.at));
   return ui.uploadOwnerMoment(owner.title || ui.thisMoment);
 }
 

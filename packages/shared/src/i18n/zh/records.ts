@@ -21,7 +21,7 @@ export const records = {
   /** 换尿布弹层：点一下就记好，弹层不关，下面是选填的细节。 */
   diaperTapHint: '点一下就记好了，之后可以补充细节。',
   diaperLogged: (title: Text) => `已记好 · ${title}`,
-  diaperOptional: '选填',
+  diaperOptional: '可选',
   diaperColor: '颜色',
   diaperTexture: '性状',
   diaperCurds: '奶瓣',
@@ -30,7 +30,7 @@ export const records = {
   diaperCurdSize: '奶瓣大小',
   diaperTakePhoto: '拍照',
   diaperFromAlbum: '从相册选',
-  diaperPhotoHint: (max: number) => `选填，最多 ${max} 张。只有能看记录的家人看得到，不进回忆。`,
+  diaperPhotoHint: (max: number) => `可选，最多 ${max} 张。只有能看记录的家人看得到，不进回忆。`,
   diaperPhotoA11y: (n: number) => `便便照片 ${n}`,
   diaperRemovePhoto: '去掉这张照片',
   diaperPhotoFailed: '照片没有加上，请再试一次',

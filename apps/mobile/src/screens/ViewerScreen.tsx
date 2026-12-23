@@ -42,7 +42,10 @@ import { useFeedback, useSheet } from '../ui/overlays';
 import { Stripes } from '../ui/primitives';
 import { Text } from '../ui/Text';
 
-/** 全屏查看回忆里的照片和视频（左右滑动切换）、单个证件图片（可缩放）或宝宝的头像（可编辑）。 */
+/**
+ * 全屏查看回忆里的照片和视频（左右滑动切换）、换尿布记录的照片、单个证件图片（可缩放）
+ * 或宝宝的头像（可编辑）。
+ */
 export function ViewerScreen() {
   const params = useLocalSearchParams<{
     moment?: string;
@@ -50,8 +53,10 @@ export function ViewerScreen() {
     media?: string;
     index?: string;
     avatar?: string;
+    /** 换尿布记录的 id：看这条记录的便便照片。 */
+    event?: string;
   }>();
-  const { moments, documents, baby } = useRecords();
+  const { moments, documents, baby, events } = useRecords();
   const app = useApp();
   const { role } = app;
   const { toast } = useFeedback();
@@ -64,7 +69,9 @@ export function ViewerScreen() {
   // 只有回忆里的照片有预览。头像和证件要原图：编辑头像要原图，证件要看清小字。
   const hasPreviews = !params.avatar && !params.document;
   const moment =
-    params.avatar || params.document ? undefined : moments.find((m) => m.id === params.moment);
+    params.avatar || params.document || params.event
+      ? undefined
+      : moments.find((m) => m.id === params.moment);
   const { items, title, fileNames } = useMemo(() => {
     if (params.avatar) {
       return {
@@ -73,6 +80,17 @@ export function ViewerScreen() {
         // 头像不提供下载：它本来就是从相册选的，值得留的照片在回忆里能下载。
         // 而且编辑时预览的是还没保存的图，这里下载到的却是旧图。
         fileNames: null,
+      };
+    }
+    if (params.event) {
+      // 和回忆里的照片一样有预览、能看原图和下载；不能分享，也没有封面。
+      const entry = events.find((e) => e.id === params.event);
+      const photos = entry?.data.type === 'diaper' ? (entry.data.photos ?? []) : [];
+      const name = t().records.diaperPhotosTitle;
+      return {
+        items: photos,
+        title: entry ? `${name} · ${formatMonthDay(entry.data.at)}` : '',
+        fileNames: entry ? downloadFileNames(photos, { title: name, at: entry.data.at }) : null,
       };
     }
     if (params.document) {
@@ -97,7 +115,7 @@ export function ViewerScreen() {
           })
         : null,
     };
-  }, [params.avatar, params.document, params.media, baby, documents, moment]);
+  }, [params.avatar, params.document, params.event, params.media, baby, documents, events, moment]);
 
   const initial = Math.min(Number(params.index ?? 0), Math.max(0, items.length - 1));
   const [index, setIndex] = useState(initial);

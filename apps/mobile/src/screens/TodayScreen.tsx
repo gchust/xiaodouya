@@ -9,6 +9,7 @@ import {
   createTapGuard,
   dayNumber,
   describeEvent,
+  diaperDetailText,
   dueVaccine,
   type EventData,
   estimateNextFeed,
@@ -749,7 +750,9 @@ export function TimelineRow({
   /** 和下面一行隔了多久（`timelineGapMinutes`），有就写在分隔线中间。 */
   gapMinutes?: number;
 }) {
-  const sub = [event.note, event.byName].filter(Boolean).join(' · ');
+  // 换尿布的细节写在这行小字里；有照片也只写“1 张照片”，点开这条才看到。
+  const detail = event.type === 'diaper' ? diaperDetailText(event) : '';
+  const sub = [detail, event.note, event.byName].filter(Boolean).join(' · ');
   const title = describeEvent(event, now, units);
   return (
     <>
