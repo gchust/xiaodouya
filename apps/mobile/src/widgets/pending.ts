@@ -16,6 +16,7 @@ export interface PendingTap {
 
 export function buttonOf(action: WidgetAction): WidgetButton {
   if (action.type === 'diaper') return action.kind;
+  if (action.type === 'diaperAmount') return action.amount;
   // 开始和结束亲喂都是记喂奶小工具上那一个按钮。
   if (action.type === 'feed' || action.type === 'breastStart' || action.type === 'breastEnd') {
     return 'feed';
@@ -23,9 +24,16 @@ export function buttonOf(action: WidgetAction): WidgetButton {
   return 'sleep';
 }
 
-/** 被点的按钮沿用这次点击的 id，其他按钮用新的。结束睡眠和亲喂用的是记录本身的 id，不在这里。 */
+/** 被点的按钮沿用这次点击的 id，其他按钮用新的。结束睡眠、亲喂和选尿量用的是记录本身的 id，不在这里。 */
 export function idsWithPending(ids: WidgetIds, action: WidgetAction | undefined): WidgetIds {
-  if (!action || action.type === 'sleepEnd' || action.type === 'breastEnd') return ids;
+  if (
+    !action ||
+    action.type === 'sleepEnd' ||
+    action.type === 'breastEnd' ||
+    action.type === 'diaperAmount'
+  ) {
+    return ids;
+  }
   return { ...ids, [buttonOf(action)]: action.id };
 }
 

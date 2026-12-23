@@ -251,6 +251,116 @@ describe('小工具“已记好”提示的撤回', () => {
   });
 });
 
+describe('记好尿尿后在小工具上选尿量', () => {
+  const diapers = () =>
+    activeCore.store
+      .getSnapshot()
+      .events.filter((e) => e.data.type === 'diaper')
+      .map((e) => ({ id: e.id, ...e.data }));
+
+  it('尿尿记好后按钮换成尿量，停 10 秒；不选的话到点自己换回去', async () => {
+    const { handleWidgetClick } = await loadController();
+    const click = handleWidgetClick(
+      'FeedWidget',
+      { type: 'diaper', id: 'wee-1', kind: 'wee' },
+      widgetProps,
+    );
+    await settle();
+    expect(env.renders.at(-1)?.shown).toMatchObject({
+      eventId: 'wee-1',
+      title: '尿尿',
+      button: 'wee',
+      followUp: 'weeAmount',
+    });
+
+    // 5 秒不够看清四个选项再点一个。
+    await vi.advanceTimersByTimeAsync(5_000);
+    await settle();
+    expect(env.renders.at(-1)?.shown?.followUp).toBe('weeAmount');
+
+    await vi.advanceTimersByTimeAsync(5_000);
+    await settle();
+    expect(env.renders.at(-1)?.shown).toBeUndefined();
+    await click;
+    expect(diapers()).toMatchObject([{ id: 'wee-1', kind: 'wee' }]);
+    expect(diapers()[0]).not.toHaveProperty('weeAmount');
+  });
+
+  it('选的尿量写在刚记的那条上，前一次提示的定时器到点时不能把新的提示清掉', async () => {
+    const { handleWidgetClick } = await loadController();
+    const first = handleWidgetClick(
+      'FeedWidget',
+      { type: 'diaper', id: 'wee-2', kind: 'wee' },
+      widgetProps,
+    );
+    await settle();
+    await vi.advanceTimersByTimeAsync(8_000);
+
+    const second = handleWidgetClick(
+      'FeedWidget',
+      { type: 'diaperAmount', eventId: 'wee-2', amount: 'two' },
+      widgetProps,
+    );
+    await settle();
+    // 还是同一条记录，变绿的还是“尿尿”那个按钮，不再问一遍尿量。
+    expect(diapers()).toMatchObject([{ id: 'wee-2', kind: 'wee', weeAmount: 'two' }]);
+    const shown = env.renders.at(-1)?.shown;
+    expect(shown).toMatchObject({ eventId: 'wee-2', title: '尿尿 · 两泡', button: 'wee' });
+    expect(shown?.followUp).toBeUndefined();
+
+    // 第 10 秒：记尿尿那次的定时器到点。这时“两泡”才显示了 2 秒，不能被它清掉。
+    await vi.advanceTimersByTimeAsync(2_000);
+    await settle();
+    expect(env.renders.at(-1)?.shown?.title).toBe('尿尿 · 两泡');
+
+    // 第 13 秒：“两泡”自己的 5 秒到了。
+    await vi.advanceTimersByTimeAsync(3_000);
+    await settle();
+    expect(env.renders.at(-1)?.shown).toBeUndefined();
+    await Promise.all([first, second]);
+  });
+
+  it('便便和都有不问尿量，提示去 App 里补细节，5 秒后换回去', async () => {
+    const { handleWidgetClick } = await loadController();
+    const click = handleWidgetClick(
+      'FeedWidget',
+      { type: 'diaper', id: 'poo-1', kind: 'poo' },
+      widgetProps,
+    );
+    await settle();
+    expect(env.renders.at(-1)?.shown).toMatchObject({
+      eventId: 'poo-1',
+      title: '便便',
+      button: 'poo',
+      followUp: 'details',
+    });
+    await vi.advanceTimersByTimeAsync(5_000);
+    await settle();
+    expect(env.renders.at(-1)?.shown).toBeUndefined();
+    await click;
+  });
+
+  it('那条尿尿已经撤销了：选尿量不写，也不把它变回来', async () => {
+    const { handleWidgetClick } = await loadController();
+    const first = handleWidgetClick(
+      'FeedWidget',
+      { type: 'diaper', id: 'wee-3', kind: 'wee' },
+      widgetProps,
+    );
+    await settle();
+    await activeCore.store.remove('wee-3');
+    const second = handleWidgetClick(
+      'FeedWidget',
+      { type: 'diaperAmount', eventId: 'wee-3', amount: 'full' },
+      widgetProps,
+    );
+    await settle();
+    expect(diapers()).toEqual([]);
+    await vi.advanceTimersByTimeAsync(10_000);
+    await Promise.all([first, second]);
+  });
+});
+
 describe('createWidgetFeedback', () => {
   const first: WidgetFeedback = { eventId: 'e1', title: '喂奶 120ml', at: 1000, button: 'feed' };
   const second: WidgetFeedback = { eventId: 'e2', title: '尿尿', at: 2000, button: 'wee' };
@@ -262,13 +372,30 @@ describe('createWidgetFeedback', () => {
     expect(store.get('FeedWidget', 5_100)).toBeUndefined();
   });
 
+  it('可以单独给一条提示更长的时间（等着选尿量）', () => {
+    const store = createWidgetFeedback(5_000);
+    store.set('DiaperWidget', second, 0, 10_000);
+    expect(store.get('DiaperWidget', 9_999)).toEqual(second);
+    expect(store.get('DiaperWidget', 10_000)).toBeUndefined();
+  });
+
+  it('同一条记录的两次提示各清各的', () => {
+    const store = createWidgetFeedback(5_000);
+    const amount: WidgetFeedback = { ...second, title: '尿尿 · 两泡' };
+    store.set('DiaperWidget', second, 0, 10_000);
+    store.set('DiaperWidget', amount, 8_000);
+    expect(store.clearIf('DiaperWidget', second)).toBe(false);
+    expect(store.get('DiaperWidget', 10_000)).toEqual(amount);
+    expect(store.clearIf('DiaperWidget', amount)).toBe(true);
+  });
+
   it('clearIf 只清掉对应那一条，不误删后点的新提示', () => {
     const store = createWidgetFeedback(5_000);
     store.set('QuickWidget', first, 0);
     store.set('QuickWidget', second, 1_000);
-    expect(store.clearIf('QuickWidget', 'e1')).toBe(false);
+    expect(store.clearIf('QuickWidget', first)).toBe(false);
     expect(store.get('QuickWidget', 2_000)).toEqual(second);
-    expect(store.clearIf('QuickWidget', 'e2')).toBe(true);
+    expect(store.clearIf('QuickWidget', second)).toBe(true);
     expect(store.get('QuickWidget', 2_000)).toBeUndefined();
   });
 });
