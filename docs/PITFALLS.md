@@ -185,6 +185,10 @@
 
 - **Headless JS 任务里抛出的普通错误不会结束任务。** `AppRegistry.startHeadlessTask` 的 `.catch` 只打日志，只有 `HeadlessJsTaskError` 才通知原生，其他错误要等任务超时（后台补传是 90 秒），WorkManager 白等。任务函数自己兜住错误再正常返回（`lib/pendingSyncTask.ts`）。
 - **RN 的 OkHttp 超时是全局的。** `HttpTimeouts`（F-199）给 `fetch`/XHR、expo/fetch 和图片加了读 40 秒的超时；expo-file-system 的上传下载用 `createClientBuilder()` 自己设 60 秒，不受影响。哪个接口第一个字节要超过 40 秒才回（比如服务端测试一个不回应的自定义存储，S3 客户端没设时限），App 会先报网络错误，拿不到服务端的具体原因。
+- **记好之后弹层不关、画面换了样子，连点的第二下会落在刚出现的按钮上。** 换尿布（F-200）点一下就写好，三个大按钮收成一排，下面冒出细节和 `完成`，原来大按钮的位置上正好是 `完成`：模拟器上连点三下，弹层被第二下关掉了，细节那一步直接跳过（没有多记，但也没法补细节）。只给记录按钮防连点（`guardTap`）不够，记好之后的一会儿里弹层里**所有**的点击都不能算，而且要从最后一下重新算，手停下来才算数（shared 的 `createSettleGuard`，不然第三下刚好落在 500 ms 之外）。算数之后不再拦，有意连着选几项不能被挡。隔了半秒以上再点同一个位置算有意的点击，拦不住，所以原来按钮的位置上还要放点了也无害的东西：现在是 `完成`（记录已经在了，收起弹层而已）和备注框，不是会悄悄写进记录的选项。Maestro 的 `repeat: 3` 两下之间就在半秒上下，流程 01a 两种结果都出现过，只断言最后只有一条、没带上尿量。以后别的弹层改成“记好不关”时照这个做。
+- **小工具同一条记录可以有先后两次“已记好”，撤回时不能按记录 id 认。** 记好尿尿（停 10 秒，等着选尿量）再点尿量（停 5 秒），两次提示是同一条记录。原来 `clearIf(widget, eventId)` 按 id 清：第 8 秒选了尿量，第 10 秒前一次的定时器到点，把才显示 2 秒的新提示清掉了。改成按放进去的那个对象认（`feedback.ts`），每条提示带自己的停留时间。
+- **弹层开着时，后台冒出来的 Toast 会盖住弹层底部的主按钮。** Toast 画在弹层上面。换尿布记好后弹层不关（F-200），在里面拍一张照片，几秒后“文件都上传好了”正好盖在 `完成` 上，点下去落在 Toast 上，弹层关不掉（模拟器上流程 02d 卡在这里）；弹层关了的话它又会顶掉 `已记录 · 撤销`。`SheetProvider.open` 只在打开那一刻清 Toast，管不了之后冒出来的。记录带的照片传完不再说这一句（`UploadProgress.announcedInBatch`）。以后弹层里做了会在后台结束的事，要想到它结束时的提示落在哪里。
+- **弹层里的主按钮要固定在底部，不能放在滚动内容的最后。** 便便的细节一展开就比屏幕高，`完成` 被挤到要往下滑才看得到（模拟器截图上只露出一条边）。`useSheet().setFooter` 把一块内容固定在弹层底部，上面的内容单独滚动。内容长短会变的弹层都该这样放主按钮。
 
 ## Android 构建和模拟器
 
@@ -254,6 +258,7 @@
 - **`/tmp` 是共享配额。** 在里面下载大文件会让所有命令报 `EDQUOT`，输出也会丢。大文件放到 worktree 的 `.artifacts/`。
 - **配额被别的项目占满时，命令其实跑了，只是拿不到输出。** Agent 的工具把输出写在 `/tmp` 下，所以这时每条命令都报 `EDQUOT`、看不到结果。把输出重定向到 `.artifacts/` 里的文件再读，`TMPDIR` 也指向那里。不要去删别人的目录。
 - **`/tmp` 满了时，Gradle 的日志也写不进去，构建会半路停住。** 2026-11-04 构建日志停在第 32 行，看起来像卡死。本地构建用 `JAVA_TOOL_OPTIONS=-Djava.io.tmpdir=<worktree>/.artifacts/tmp`，日志写进 `.artifacts/`。不要为了这个全局改 `TMPDIR`：`e2e.sh` 的模拟器锁在 `${TMPDIR:-/tmp}` 下，换了目录就和别的 Agent 不是同一把锁。
+- **`Required<T>` 会把可选字段类型里的 `undefined` 一起去掉。** `Required<{ a?: X | undefined }>` 得到的是 `{ a: X }`（没开 `exactOptionalPropertyTypes` 时），想表达“每个键都在、值可以是 undefined”要自己写出每个字段（`WrittenDiaperDetails`）。合并记录时靠“键在、值是 undefined”来清掉原来的值（`mergeEdit`），所以这里不能含糊。
 
 ## CI
 
@@ -383,6 +388,8 @@
   - 进程是不是被划掉的那次杀了，看 `pidof` 前后是不是同一个；有上传时前台服务会留住进程。
   - Android 14 起 WorkManager 的任务带“灵活”约束，息屏时系统会攒着跑：设的 30 秒延迟，锁屏后实际约 2 分钟才跑。Doze 用 `dumpsys deviceidle force-idle` 进、`step deep` 到维护窗口。
   - 任务有没有跑看 logcat 的 `WM-WorkerWrapper: Worker result ... PendingSyncWorker`，冷启动看 `ActivityManager: Start proc ... for service {...SystemJobService}`。
+- **测试里用 `as` 造出来的假数据，类型多了必填字段也不会报错，要到运行时才炸。** `UploadRecords` 加了 `events`（F-200），`uploadControl.test.ts` 的 `records()` 是 `{ moments: [], documents: [], babies: [], ...over } as …`，类型检查全过，跑起来 6 条 `Cannot read properties of undefined (reading 'map')`。给共用的类型加必填字段后，除了看类型检查，还要搜一遍测试里造这个类型的地方。
+- **Maestro 看得见弹层后面的页面。** 弹层开着时后面的页面对读屏隐藏了，但 Maestro 的 `assertVisible`、`tapOn` 照样能匹配到后面时间线上的字：流程 02d 里 `完成` 没点上（被 Toast 盖住），下一步“时间线上出现了这一行”却通过了，再下一步点这一行其实点在弹层上，到第三步才失败，离真正出错的地方隔了两步。点了收起弹层的按钮之后，先等弹层里的元素消失（`extendedWaitUntil: notVisible`）再断言后面的页面。
 
 ## 并行开发
 
