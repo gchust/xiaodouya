@@ -34,6 +34,8 @@ export const records: Catalog['records'] = {
   diaperPhotoA11y: (n) => `Diaper photo ${n}`,
   diaperRemovePhoto: 'Remove this photo',
   diaperPhotoFailed: "The photo wasn't added. Please try again.",
+  diaperSaveFailed: "Your last choice wasn't saved. Tap Done to try again.",
+  diaperLogFailed: "That wasn't logged. Please tap again.",
   diaperDone: 'Done',
   diaperNotThis: "Tapped by mistake, don't log this",
   diaperNotLogged: "This diaper change wasn't logged",

@@ -35,7 +35,13 @@ export function useSaveEvent() {
   const guard = useRef(createTapGuard({ holdMs: TAP_HOLD_MS })).current;
   const { label } = app;
   return useCallback(
-    async (event: EventData, id?: string, base?: EventData) => {
+    async (
+      event: EventData,
+      id?: string,
+      base?: EventData,
+      /** 存上了，但有话要说（比如有照片没加上）：Toast 写这一句，照样能撤销。 */
+      notice?: string,
+    ) => {
       const latest = id ? app.store.getSnapshot().events.find((e) => e.id === id)?.data : undefined;
       // 修改沿用原来的记录人：是谁记的不因为谁改过而变。没有记录人的旧记录也不能算到修改者头上。
       const data: EventData = id
@@ -52,7 +58,8 @@ export function useSaveEvent() {
       // 没传上去的时候“今天”页的同步状态和时间线会说。
       const now = Date.now();
       toast(
-        `${id ? t().records.saved : t().records.logged} · ${eventToastText(data, now, describeEvent(data, now, units))}`,
+        notice ??
+          `${id ? t().records.saved : t().records.logged} · ${eventToastText(data, now, describeEvent(data, now, units))}`,
         {
           undo: id
             ? latest

@@ -37,6 +37,7 @@ import { useRouter } from 'expo-router';
 import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { Pressable, View } from 'react-native';
 import { useApp, useUnits } from '../lib/app';
+import { createAutosave } from '../lib/autosave';
 import { resolveTimeChoice } from '../lib/dates';
 import { type PickedFile, pickFromLibrary, queueAllForUpload, takePhoto } from '../lib/media';
 import { MediaImage } from '../lib/mediaViews';
@@ -255,37 +256,48 @@ export function DiaperSheet({ initial, id, backfill }: SheetMode = {}) {
   /** 记好之后的一会儿里弹层里的点击都不算，见 `settled`。 */
   const settle = useRef(createSettleGuard(TAP_HOLD_MS)).current;
   const guard = useRef(createTapGuard({ holdMs: TAP_HOLD_MS })).current;
-  /** 一下接一下地写，后一次写在前一次的结果上。 */
-  const writes = useRef<Promise<void>>(Promise.resolve());
+  /** 最近一次自动保存没写上。 */
+  const [saveFailed, setSaveFailed] = useState(false);
   const current = useRef({ kind, details, note });
   current.current = { kind, details, note };
   const savedNote = useRef(initial?.note ?? '');
   const invalid = Boolean(time.check.error);
-  useUnsavedGuard(Boolean(id) && picked.length > 0);
+  // 没存上的细节也算没保存的内容：关掉之前先问一句。
+  useUnsavedGuard((Boolean(id) && picked.length > 0) || saveFailed);
 
   const editing = Boolean(id);
   const open = editing || logged !== null;
 
-  /** 把现在选的写到刚记的那条上。只在新记录里用，修改要点保存。 */
+  /**
+   * 把现在选的写到刚记的那条上。只在新记录里用，修改要点保存。
+   * 写本机没写上时不能当成存上了：`saveFailed` 让界面说出来，下一次写（再选一项，或者点 `完成`）会补上。
+   */
+  const autosave = useRef(
+    createAutosave<
+      { kind: DiaperKind; details: DiaperDetails },
+      { note: string | undefined; at: number }
+    >(async (value, extras) => {
+      const recordId = loggedId.current;
+      if (!recordId) return;
+      // 在最新的那一版上改：弹层开着时家人可能也改过这条。已经删掉的不写回来。
+      const latest = app.store.getSnapshot().events.find((e) => e.id === recordId)?.data;
+      if (latest?.type !== 'diaper') return;
+      await app.write(
+        'event',
+        { ...latest, kind: value.kind, ...diaperDetailsFor(value.kind, value.details), ...extras },
+        recordId,
+      );
+    }),
+  ).current;
   const persist = (
     nextKind: DiaperKind,
     nextDetails: DiaperDetails,
     extra: { note?: string | undefined; at?: number } = {},
   ) => {
-    const recordId = loggedId.current;
-    if (!recordId) return;
-    writes.current = writes.current
-      .then(async () => {
-        // 在最新的那一版上改：弹层开着时家人可能也改过这条。已经删掉的不写回来。
-        const latest = app.store.getSnapshot().events.find((e) => e.id === recordId)?.data;
-        if (latest?.type !== 'diaper') return;
-        await app.write(
-          'event',
-          { ...latest, kind: nextKind, ...diaperDetailsFor(nextKind, nextDetails), ...extra },
-          recordId,
-        );
-      })
-      .catch(() => {});
+    if (!loggedId.current) return;
+    void autosave.save({ kind: nextKind, details: nextDetails }, extra).then((ok) => {
+      setSaveFailed(!ok);
+    });
   };
 
   const flushNote = () => {
@@ -337,7 +349,10 @@ export function DiaperSheet({ initial, id, backfill }: SheetMode = {}) {
     if (!loggedId.current) {
       // 第一下还在写的时候再点：不会多记一条（`guardTap`），但算连点，手停下来的时间往后推。
       if (settle.armed()) settled();
-      else void logNew(next).catch(() => {});
+      else {
+        // 没写上要说出来：按钮没变，不说的话会以为没点上，其实是没存上。
+        void logNew(next).catch(() => toast(t().records.diaperLogFailed));
+      }
       return;
     }
     if (!settled() || next === current.current.kind) return;
@@ -405,7 +420,14 @@ export function DiaperSheet({ initial, id, backfill }: SheetMode = {}) {
     const recordId = loggedId.current;
     if (!recordId || !settled()) return;
     flushNote();
-    await writes.current;
+    await autosave.idle();
+    if (autosave.failed()) {
+      // 之前有没写上的：把现在的内容整个再写一次。还是不行就留在弹层里，不能说已经记好。
+      const { kind: k, details: d } = current.current;
+      const ok = k ? await autosave.save({ kind: k, details: d }) : false;
+      setSaveFailed(!ok);
+      if (!ok) return;
+    }
     sheet.close();
     const data = app.store.getSnapshot().events.find((e) => e.id === recordId)?.data;
     if (!data) return;
@@ -420,7 +442,7 @@ export function DiaperSheet({ initial, id, backfill }: SheetMode = {}) {
     if (!recordId || !settled()) return;
     // 之后不再往这条上写，卸载时的补写也不写。
     loggedId.current = null;
-    await writes.current;
+    await autosave.idle();
     const data = app.store.getSnapshot().events.find((e) => e.id === recordId)?.data;
     await app.remove(recordId);
     sheet.close();
@@ -434,6 +456,7 @@ export function DiaperSheet({ initial, id, backfill }: SheetMode = {}) {
     setSaving(true);
     try {
       let all = photos;
+      let failedNote: string | undefined;
       if (hasPoo(kind) && picked.length > 0) {
         const { refs, failed } = await queueAllForUpload(app.uploads, picked, {
           scope: 'record',
@@ -444,6 +467,8 @@ export function DiaperSheet({ initial, id, backfill }: SheetMode = {}) {
           toast(failed[0]);
           return;
         }
+        // 有的加上了、有的没加上：加上的照常保存，没加上的要说出来，不能悄悄少一张。
+        if (failed[0]) failedNote = t().recall.filesFailed(failed.length, failed[0]);
         all = [...photos, ...refs];
       }
       await save(
@@ -457,6 +482,7 @@ export function DiaperSheet({ initial, id, backfill }: SheetMode = {}) {
         },
         id,
         initial,
+        failedNote,
       );
     } finally {
       setSaving(false);
@@ -485,6 +511,11 @@ export function DiaperSheet({ initial, id, backfill }: SheetMode = {}) {
     if (!isLogged) return;
     sheet.setFooter(() => (
       <>
+        {saveFailed ? (
+          <Text testID="diaper-save-failed" accessibilityLiveRegion="polite" style={s.failed}>
+            {t().records.diaperSaveFailed}
+          </Text>
+        ) : null}
         <Button
           testID="diaper-done"
           tone="dark"
@@ -503,7 +534,7 @@ export function DiaperSheet({ initial, id, backfill }: SheetMode = {}) {
         </Pressable>
       </>
     ));
-  }, [editing, isLogged, cannotSave, saving, sheet]);
+  }, [editing, isLogged, cannotSave, saving, saveFailed, sheet]);
 
   // 记好之后改时间也是改这一条。“刚刚”不再跟着走：记录的时间停在点下去的那一刻。
   const shownTime: RecordTime = logged
@@ -553,10 +584,14 @@ export function DiaperSheet({ initial, id, backfill }: SheetMode = {}) {
       </View>
       {logged ? (
         <View style={s.logged}>
-          <Dot color={colors.green} size={8} />
-          {/* 选一个细节这行字就跟着变：读屏的人靠它知道已经存上了。 */}
-          <Text testID="diaper-logged" accessibilityLiveRegion="polite" style={s.loggedText}>
-            {t().records.diaperLogged(loggedText)}
+          <Dot color={saveFailed ? colors.danger : colors.green} size={8} />
+          {/* 选一个细节这行字就跟着变：读屏的人靠它知道已经存上了。没存上时不能还写“已记好 · …”。 */}
+          <Text
+            testID="diaper-logged"
+            accessibilityLiveRegion="polite"
+            style={[s.loggedText, saveFailed ? { color: colors.dangerText } : null]}
+          >
+            {saveFailed ? t().records.diaperSaveFailed : t().records.diaperLogged(loggedText)}
           </Text>
           <Mono style={s.loggedClock}>{formatClock(logged.at)}</Mono>
         </View>
@@ -748,6 +783,7 @@ const s = themedStyles(() => ({
   logged: { flexDirection: 'row', alignItems: 'center', gap: 7 },
   loggedText: { flex: 1, fontSize: 12, lineHeight: 18, color: colors.greenText },
   loggedClock: { fontSize: 12, color: colors.muted },
+  failed: { fontSize: 13, lineHeight: 19, color: colors.dangerText, textAlign: 'center' },
   group: { gap: 12, paddingTop: 14, borderTopWidth: 1, borderTopColor: colors.line },
   groupHead: { flexDirection: 'row', alignItems: 'center', gap: 7 },
   groupTitle: { fontFamily: fonts.serifBold, fontSize: 15, color: colors.ink },

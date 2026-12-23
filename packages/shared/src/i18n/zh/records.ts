@@ -34,6 +34,8 @@ export const records = {
   diaperPhotoA11y: (n: number) => `便便照片 ${n}`,
   diaperRemovePhoto: '去掉这张照片',
   diaperPhotoFailed: '照片没有加上，请再试一次',
+  diaperSaveFailed: '刚才选的没有存上，点完成再试一次',
+  diaperLogFailed: '没有记上，请再点一次',
   diaperDone: '完成',
   diaperNotThis: '点错了，不记这次',
   diaperNotLogged: '没有记这次换尿布',
