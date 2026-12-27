@@ -540,6 +540,7 @@ export function DiaperSheet({ initial, id, backfill }: SheetMode = {}) {
   const shownTime: RecordTime = logged
     ? {
         ...time,
+        savedAt: logged.at,
         setChoice: (next) => {
           time.setChoice(next);
           const at = resolveTimeChoice(next, Date.now());

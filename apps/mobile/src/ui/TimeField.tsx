@@ -58,6 +58,8 @@ export interface RecordTime {
   check: RecordTimeCheck;
   /** 保存时调用：“刚刚”要算到点保存的这一刻。 */
   resolve: () => number;
+  /** 已经写进记录的时刻（换尿布先记好再改）。它不跟着现在走，弹层上的钟点要和它一致。 */
+  savedAt?: number;
 }
 
 /**
@@ -184,11 +186,13 @@ export function DateTimeRow({
  */
 function MinutesAgoRow({
   minutes,
+  savedAt,
   entryKey,
   onStep,
   onType,
 }: {
   minutes: number;
+  savedAt?: number;
   /** 变了就收起正在输入的框，见 `RecordTimeField`。 */
   entryKey: number;
   onStep: (next: number) => void;
@@ -201,7 +205,7 @@ function MinutesAgoRow({
   const holdInc = useHoldRepeat(inc);
   const label = t().ui.minutesAgoLabel;
   const unit = <Muted style={s.agoUnit}> {t().ui.minutesAgoUnit}</Muted>;
-  const at = resolveTimeChoice({ kind: 'offset', minutes }, now);
+  const at = savedAt ?? resolveTimeChoice({ kind: 'offset', minutes }, now);
   const clock = formatClock(at);
   return (
     <View style={s.ago}>
@@ -302,6 +306,7 @@ export function RecordTimeField({
       {choice.kind === 'offset' && choice.minutes > 0 ? (
         <MinutesAgoRow
           minutes={choice.minutes}
+          savedAt={time.savedAt}
           entryKey={entryKey}
           onStep={(minutes) => pick({ kind: 'offset', minutes })}
           onType={(minutes) => setChoice({ kind: 'offset', minutes })}
