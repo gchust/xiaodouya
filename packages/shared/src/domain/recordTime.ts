@@ -51,3 +51,19 @@ export function checkRecordTime(input: {
         : t().domain.recordTime.eventBeforeBirth,
   };
 }
+
+/** “几分钟前”能选到的最远处。再早的按钟点想更自然，用“更早”选日期和时刻。 */
+export const MAX_MINUTES_AGO = 12 * 60;
+
+/** 最少 1 分钟：0 分钟前就是“刚刚”，有自己的胶囊。 */
+const clampMinutesAgo = (minutes: number) => Math.min(MAX_MINUTES_AGO, Math.max(1, minutes));
+
+export function stepMinutesAgo(minutes: number, delta: 1 | -1): number {
+  return clampMinutesAgo(minutes + delta);
+}
+
+/** 直接输入的分钟数。空的、不是整数的返回 null，由调用方保持原值。 */
+export function parseMinutesAgo(text: string): number | null {
+  const digits = text.trim();
+  return /^\d+$/.test(digits) ? clampMinutesAgo(Number(digits)) : null;
+}

@@ -25,15 +25,6 @@ import { RecordTimeField, useRecordTime } from '../ui/TimeField';
 
 export type MomentKind = 'moment' | 'letter';
 
-const NOW_ONLY = [
-  {
-    minutes: 0,
-    get label() {
-      return t().recall.now;
-    },
-  },
-] as const;
-
 export function MomentSheet({
   initialKind = 'moment',
   initialMilestone = false,
@@ -322,7 +313,7 @@ export function MomentSheet({
         textAlignVertical="top"
         style={s.textArea}
       />
-      <RecordTimeField time={time} offsets={NOW_ONLY} />
+      <RecordTimeField time={time} nowOnly={t().recall.now} />
       {isLetter ? null : (
         <View>
           <Toggle

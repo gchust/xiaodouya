@@ -1,42 +1,33 @@
 import DateTimePicker from '@react-native-community/datetimepicker';
-import { checkRecordTime, formatFullDate, type RecordTimeCheck, t } from '@xiaodouya/shared';
+import {
+  checkRecordTime,
+  formatClock,
+  formatFullDate,
+  parseMinutesAgo,
+  type RecordTimeCheck,
+  stepMinutesAgo,
+  t,
+} from '@xiaodouya/shared';
 import { useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
-import { useRecordsOf } from '../lib/app';
+import { useNow, useRecordsOf } from '../lib/app';
 import { isDaysAgo, resolveTimeChoice, type TimeChoice, withDate, withDaysAgo } from '../lib/dates';
 import { colors, fonts, themedStyles } from '../theme';
 import { ClockSelect } from './ClockSelect';
-import { Chip, Muted } from './primitives';
+import { EditableNumber, useHoldRepeat } from './NumberEntry';
+import { Chip, Mono, Muted } from './primitives';
 
 const HOUR = 3_600_000;
 
-/** 文字用属性，这样每次渲染都读当前语言，模块加载时语言还没定。 */
-export const RECORD_OFFSETS = [
-  {
-    minutes: 0,
-    get label() {
-      return t().ui.justNow;
-    },
-  },
-  {
-    minutes: 15,
-    get label() {
-      return t().ui.min15;
-    },
-  },
-  {
-    minutes: 30,
-    get label() {
-      return t().ui.min30;
-    },
-  },
-  {
-    minutes: 60,
-    get label() {
-      return t().ui.hour1;
-    },
-  },
-] as const;
+/** 刚换完、刚喂完才想起来记的，大多是几分钟前的事，所以前半小时分得细。 */
+const OFFSET_MINUTES = [0, 5, 10, 15, 30, 60] as const;
+
+/** 文字用函数，这样每次渲染都读当前语言，模块加载时语言还没定。 */
+function offsetLabel(minutes: number): string {
+  if (minutes === 0) return t().ui.justNow;
+  if (minutes === 60) return t().ui.hour1;
+  return t().ui.minutesAgo(minutes);
+}
 
 const DAY_CHIPS = [
   {
@@ -67,6 +58,8 @@ export interface RecordTime {
   check: RecordTimeCheck;
   /** 保存时调用：“刚刚”要算到点保存的这一刻。 */
   resolve: () => number;
+  /** 已经写进记录的时刻（换尿布先记好再改）。它不跟着现在走，弹层上的钟点要和它一致。 */
+  savedAt?: number;
 }
 
 /**
@@ -188,29 +181,116 @@ export function DateTimeRow({
 }
 
 /**
+ * 选了“几分钟前”之后微调：加减一分钟、按住连续走、点数字直接输入。
+ * 下面写出算好的钟点，跨过半夜时带上“昨天”。
+ */
+function MinutesAgoRow({
+  minutes,
+  savedAt,
+  entryKey,
+  onStep,
+  onType,
+}: {
+  minutes: number;
+  savedAt?: number;
+  /** 变了就收起正在输入的框，见 `RecordTimeField`。 */
+  entryKey: number;
+  onStep: (next: number) => void;
+  onType: (next: number) => void;
+}) {
+  const now = useNow();
+  const dec = () => onStep(stepMinutesAgo(minutes, -1));
+  const inc = () => onStep(stepMinutesAgo(minutes, 1));
+  const holdDec = useHoldRepeat(dec);
+  const holdInc = useHoldRepeat(inc);
+  const label = t().ui.minutesAgoLabel;
+  const unit = <Muted style={s.agoUnit}> {t().ui.minutesAgoUnit}</Muted>;
+  const at = savedAt ?? resolveTimeChoice({ kind: 'offset', minutes }, now);
+  const clock = formatClock(at);
+  return (
+    <View style={s.ago}>
+      <Pressable
+        testID="minutes-ago-dec"
+        accessibilityRole="button"
+        accessibilityLabel={t().records.labelDecrease(label)}
+        hitSlop={4}
+        onPress={dec}
+        {...holdDec}
+        style={s.agoButton}
+      >
+        <Text style={s.agoSign}>−</Text>
+      </Pressable>
+      <View style={s.agoMiddle}>
+        <EditableNumber
+          key={entryKey}
+          testPrefix="minutes-ago"
+          text={String(minutes)}
+          label={t().ui.minutesAgo(minutes)}
+          integer
+          inputStyle={[s.agoValue, s.agoInput]}
+          suffix={unit}
+          // 打字时已经一个字一个字生效了。收起键盘那一次不再写：它可能晚于后来点的胶囊。
+          onSubmitText={(text, typing) => {
+            const typed = typing ? parseMinutesAgo(text) : null;
+            if (typed !== null) onType(typed);
+          }}
+        >
+          <Mono weight="medium" testID="minutes-ago-value" style={s.agoValue}>
+            {minutes}
+            {unit}
+          </Mono>
+        </EditableNumber>
+        <Mono testID="minutes-ago-clock" style={s.agoClock}>
+          {isDaysAgo(at, 0, now) ? clock : `${t().ui.yesterday} ${clock}`}
+        </Mono>
+      </View>
+      <Pressable
+        testID="minutes-ago-inc"
+        accessibilityRole="button"
+        accessibilityLabel={t().records.labelIncrease(label)}
+        hitSlop={4}
+        onPress={inc}
+        {...holdInc}
+        style={s.agoButton}
+      >
+        <Text style={s.agoSign}>{t().records.plus}</Text>
+      </Pressable>
+    </View>
+  );
+}
+
+/**
  * 记录弹层最上面的时间。新记录默认“刚刚”，一下都不用多点；
- * 选“更早”才展开具体的日期和时刻，所以日常记录的路径不变。
+ * 选了几分钟前才出现微调那一行，选“更早”才展开具体的日期和时刻，所以日常记录的路径不变。
  */
 export function RecordTimeField({
   time,
-  offsets = RECORD_OFFSETS,
+  nowOnly,
 }: {
   time: RecordTime;
-  offsets?: readonly { minutes: number; label: string }[];
+  /** 回忆和信只有“现在”和“更早”，“现在”的叫法也由它们定。 */
+  nowOnly?: string;
 }) {
   const { choice, setChoice, exactOnly, check } = time;
+  // 键盘开着时点胶囊或加减号，输入框不会自己收起，会一直显示刚才打的数，和选中的对不上。
+  const [entryKey, setEntryKey] = useState(0);
+  const pick = (next: TimeChoice) => {
+    setEntryKey((key) => key + 1);
+    setChoice(next);
+  };
+  const offsets = nowOnly === undefined ? OFFSET_MINUTES : [0];
   const exact = choice.kind === 'exact';
   return (
     <>
       {exactOnly ? null : (
         <View style={s.chips}>
-          {offsets.map((o) => (
+          {offsets.map((minutes) => (
             <Chip
-              key={o.minutes}
-              testID={`offset-${o.minutes}`}
-              label={o.label}
-              selected={choice.kind === 'offset' && choice.minutes === o.minutes}
-              onPress={() => setChoice({ kind: 'offset', minutes: o.minutes })}
+              key={minutes}
+              testID={`offset-${minutes}`}
+              label={nowOnly ?? offsetLabel(minutes)}
+              selected={choice.kind === 'offset' && choice.minutes === minutes}
+              onPress={() => pick({ kind: 'offset', minutes })}
             />
           ))}
           <Chip
@@ -223,6 +303,15 @@ export function RecordTimeField({
           />
         </View>
       )}
+      {choice.kind === 'offset' && choice.minutes > 0 ? (
+        <MinutesAgoRow
+          minutes={choice.minutes}
+          savedAt={time.savedAt}
+          entryKey={entryKey}
+          onStep={(minutes) => pick({ kind: 'offset', minutes })}
+          onType={(minutes) => setChoice({ kind: 'offset', minutes })}
+        />
+      ) : null}
       {choice.kind === 'exact' ? (
         <DateTimeRow
           testID="time"
@@ -248,6 +337,31 @@ const s = themedStyles(() => ({
     paddingVertical: 13,
   },
   buttonText: { fontFamily: fonts.monoRegular, fontSize: 14, color: colors.ink },
+  ago: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    backgroundColor: colors.paper,
+    borderRadius: 14,
+  },
+  agoButton: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    borderWidth: 1,
+    borderColor: colors.line,
+    backgroundColor: colors.card,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  agoSign: { fontSize: 18, color: colors.ink },
+  agoMiddle: { flexShrink: 1, alignItems: 'center', gap: 4 },
+  agoValue: { fontFamily: fonts.monoMedium, fontSize: 22, color: colors.ink },
+  agoInput: { minWidth: 48 },
+  agoUnit: { fontSize: 13 },
+  agoClock: { fontSize: 12, color: colors.muted },
   error: { fontSize: 13, lineHeight: 20, color: colors.dangerText },
   notice: { fontSize: 12, lineHeight: 19, color: colors.warnText },
 }));
