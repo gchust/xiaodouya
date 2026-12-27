@@ -157,7 +157,11 @@ export const domain = {
     vitaminDUg: '维生素 D',
     needName: '给这款奶粉起个名字吧',
     badNumber: (label: string) => `${label}的数字看起来不对`,
-    badRatio: '冲调比例看起来不对，请对照罐身的冲调表',
+    badMix: '冲调方法的数字看起来不对，请对照罐身的冲调表',
+    implausible: (label: string, amount: string, typical: string, per100g: boolean) =>
+      per100g
+        ? `这样算下来每 100 ml 的${label}是 ${amount}，婴儿配方奶一般在 ${typical} 左右。请对照罐身核对冲调方法和营养成分。`
+        : `每 100 ml 的${label}是 ${amount}，婴儿配方奶一般在 ${typical} 左右。罐身的数值是按每 100 g 奶粉给的话，请选“每 100 g 奶粉”。`,
     noFeeds: '这一天没有喂奶记录',
     unmarked: (n: number) => `有 ${n} 次喂奶没有标注奶类型，没算进去`,
     noFormula: (n: number) => `有 ${n} 次喂奶没有标注奶粉，没算进去`,

@@ -5,6 +5,8 @@ import {
   formatFullDate,
   formatVolume,
   formulaDataGaps,
+  formulaImplausible,
+  formulaMixOf,
   type NutrientResult,
   type NutrientStatus,
   nutrientAmountText,
@@ -175,17 +177,27 @@ export function NutritionScreen() {
             {formulas.map((formula, index) => {
               const gaps = formulaDataGaps(formula.data);
               const allMissing = gaps.missing.length === Object.keys(nutrientMeta).length;
+              // 旧表单里把水量填成了比例的奶粉：现在还在按它算，要让人看到并去改。
+              const implausible = formulaImplausible(formula.data) !== null;
+              const mix = formulaMixOf(formula.data);
               const sub = gaps.needsRatio
                 ? t().nutritionUi.missingRatio
-                : allMissing
-                  ? t().nutritionUi.noData
-                  : gaps.missing.length > 0
-                    ? t().nutritionUi.missing(
-                        gaps.missing
-                          .map((key) => nutrientMeta[key].label)
-                          .join(t().nutritionUi.listSep),
-                      )
-                    : t().nutritionUi.labelPrecedence;
+                : implausible
+                  ? t().nutritionUi.implausibleRow
+                  : allMissing
+                    ? t().nutritionUi.noData
+                    : gaps.missing.length > 0
+                      ? t().nutritionUi.missing(
+                          gaps.missing
+                            .map((key) => nutrientMeta[key].label)
+                            .join(t().nutritionUi.listSep),
+                        )
+                      : mix
+                        ? t().nutritionUi.mixRow(
+                            formatVolume(mix.waterMl, units.volume),
+                            Number(mix.scoops.toFixed(1)),
+                          )
+                        : t().nutritionUi.labelPrecedence;
               return (
                 <Pressable
                   key={formula.id}
@@ -204,7 +216,12 @@ export function NutritionScreen() {
                   style={[s.formulaRow, index < formulas.length - 1 ? s.divider : null]}
                 >
                   <Text style={s.formulaName}>{formula.data.name}</Text>
-                  <Muted>{sub}</Muted>
+                  <Muted
+                    testID={`formula-sub-${formula.data.name}`}
+                    style={implausible && !gaps.needsRatio ? { color: colors.warnText } : null}
+                  >
+                    {sub}
+                  </Muted>
                 </Pressable>
               );
             })}

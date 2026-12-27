@@ -17,7 +17,10 @@ export const nutritionUi: Catalog['nutritionUi'] = {
   addLink: '+ Add',
   noFormula:
     'No formulas set up. After adding one, choose it when recording a feed, and it can be estimated here.',
-  missingRatio: "Mixing ratio missing, so it can't be calculated",
+  missingRatio: "Mixing method missing, so it can't be calculated",
+  implausibleRow: "The values don't look right. Check them against the can.",
+  mixRow: (water, scoops) =>
+    `${water} water per ${scoops} ${Number(scoops) === 1 ? 'scoop' : 'scoops'} · amounts count as water added`,
   noData: 'No nutrition data yet. Enter it from the can.',
   missing: (list) => `Missing ${list}`,
   listSep: ',',
@@ -49,11 +52,31 @@ export const nutritionUi: Catalog['nutritionUi'] = {
   namePlaceholder: 'e.g. brand and stage',
   per100ml: 'Per 100 ml prepared',
   per100g: 'Per 100 g powder',
-  powderPer100ml: 'Grams of powder per 100 ml prepared',
-  per100gHint:
-    'This label is per 100 g, so converting it needs the mixing ratio on the can. Without it nothing is calculated, and nothing is guessed.',
+  mixTitle: 'Mixing method',
+  mixSub: 'from the mixing table on the can',
+  mixWater: (unit) => `${unit} water, with`,
+  mixScoops: 'scoops',
+  mixPerScoop: 'Each scoop',
+  mixWaterA11y: (unit) => `Water in ${unit}`,
+  mixScoopsA11y: 'Number of scoops',
+  mixScoopGA11y: 'Grams per scoop',
+  mixIncomplete:
+    'All three numbers are needed to calculate. Nothing is guessed. Grams per scoop is usually printed next to the mixing table on the can.',
+  mixLegacy: (grams) =>
+    `This was entered earlier as ${grams} g of powder per 100 ml prepared, and it still works without changes. Entering these three numbers from the can is harder to get wrong.`,
+  mixExample: (water, scoops, grams) =>
+    `${water} water takes ${scoops} ${Number(scoops) === 1 ? 'scoop' : 'scoops'}, about ${grams} g of powder`,
+  mixPer100: (list) => `Per 100 ml water: ${list}`,
+  mixNamed: (label, amount) => `${String(label).toLowerCase()} ${amount}`,
+  mixWaterNote: 'When you record a feed with this formula, the amount counts as water added.',
   blankNote: (extra) => `Nutrients left blank will show as not enough data, not as 0.${extra}`,
-  editOnlyFuture: ' Changes only affect later feeds. Recorded ones stay the same.',
+  editOnlyFuture: ' If the values change, saving will ask whether to update earlier feeds too.',
+  updatePastTitle: 'Use the new values for earlier feeds too?',
+  updatePastBody: (count) =>
+    `${count} ${Number(count) === 1 ? 'feed has' : 'feeds have'} been recorded with this formula. ${Number(count) === 1 ? 'It stores' : 'They store'} the values from before this change.`,
+  updatePastConfirm: 'Update them too',
+  updatePastSkip: 'Only later feeds',
+  pastUpdated: (count) => `Updated ${count} ${Number(count) === 1 ? 'feed' : 'feeds'}`,
   deleteFormula: 'Delete this formula',
   nutrientField: (label, unit) => `${label} (${unit})`,
 };

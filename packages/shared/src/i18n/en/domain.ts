@@ -147,7 +147,11 @@ export const domain: Catalog['domain'] = {
     vitaminDUg: 'Vitamin D',
     needName: 'Give this formula a name',
     badNumber: (label) => `The number for ${label} doesn't look right`,
-    badRatio: "The mixing ratio doesn't look right. Check the mixing table on the can.",
+    badMix: "The mixing numbers don't look right. Check the mixing table on the can.",
+    implausible: (label, amount, typical, per100g) =>
+      per100g
+        ? `That works out to ${amount} of ${label.toLowerCase()} per 100 ml. Infant formula is usually around ${typical}. Check the mixing method and the nutrition values against the can.`
+        : `That is ${amount} of ${label.toLowerCase()} per 100 ml. Infant formula is usually around ${typical}. If the can gives values per 100 g of powder, choose "Per 100 g powder".`,
     noFeeds: 'No feeds recorded on this day',
     unmarked: (n) =>
       `${plural(n, 'feed has', 'feeds have')} no milk type, so ${n === 1 ? 'it was' : 'they were'} not counted`,

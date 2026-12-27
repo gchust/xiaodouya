@@ -1,4 +1,4 @@
-import { formulaSnapshot } from '../health/nutrition';
+import { formulaSnapshot, nutrientKeys } from '../health/nutrition';
 import type { EventData, FeedMethod, FormulaData, FormulaSnapshot, MilkType } from '../schemas';
 import { isBreastFeed } from './breastfeeding';
 
@@ -150,6 +150,34 @@ export function feedMilkFields(milk: FeedMilk): Partial<FeedMilk> {
   if (!milk.milkType) return {};
   if (milk.milkType !== 'formula' || !milk.formulaId) return { milkType: milk.milkType };
   return { milkType: 'formula', formulaId: milk.formulaId, formula: milk.formula };
+}
+
+/**
+ * 奶粉的数值改了以后，哪些已经记下的喂奶存的还是不一样的数值，以及换成现在的数值后是什么样。
+ *
+ * 喂奶存的是当时的快照，平时改奶粉不动它们（配方换版后，以前喝的还是旧配方）。但数值是填错了才改的话，
+ * 以前的每一天会一直错下去，所以保存时问一句要不要一起更新（仓库所有者 2026-12-27 确认）。
+ * 现在的数值算不出来（缺冲调方法、没填）时不动以前的：那只会把算得出的日子变成数据不足。
+ * 只换快照，时间、奶量和别的字段都不动。名字不一样不算：它不影响计算。
+ */
+export function feedsWithStaleFormula(
+  events: readonly { id: string; data: EventData }[],
+  formulaId: string,
+  formula: FormulaData,
+): { id: string; data: FeedEvent }[] {
+  const snapshot = formulaSnapshot(formula);
+  if (!nutrientKeys.some((key) => snapshot.per100ml[key] !== undefined)) return [];
+  const same = (a: number | undefined, b: number | undefined) =>
+    a === undefined || b === undefined ? a === b : Math.abs(a - b) <= 1e-9 * Math.max(1, b);
+  const stale: { id: string; data: FeedEvent }[] = [];
+  for (const { id, data } of events) {
+    if (data.type !== 'feed' || isBreastFeed(data)) continue;
+    if (data.milkType !== 'formula' || data.formulaId !== formulaId) continue;
+    const recorded = data.formula?.per100ml ?? {};
+    if (nutrientKeys.every((key) => same(recorded[key], snapshot.per100ml[key]))) continue;
+    stale.push({ id, data: { ...data, formula: snapshot } });
+  }
+  return stale;
 }
 
 /**

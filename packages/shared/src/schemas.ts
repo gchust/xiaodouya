@@ -234,6 +234,17 @@ export type FormulaBasis = (typeof formulaBases)[number];
  * 不能有 `at`：v0.1.0 的横幅和服务端推送只处理一小时内的 `at`，没有它才不会弹“记录了 undefined”。
  * `basis` 不认识时整条不显示（校验失败的记录会保留），不能猜数值是按什么算的。
  */
+/**
+ * 罐身的冲调方法：多少 ml 水兑几勺、每勺几克。可以只有一部分（预置只读到其中两项时），三项齐了才换算。
+ * 不认识的值只丢那一项。
+ */
+export const FormulaMix = z.looseObject({
+  waterMl: z.number().positive().max(1000).optional().catch(undefined),
+  scoops: z.number().positive().max(100).optional().catch(undefined),
+  scoopG: z.number().positive().max(100).optional().catch(undefined),
+});
+export type FormulaMix = z.infer<typeof FormulaMix>;
+
 export const FormulaData = z.looseObject({
   type: z.literal('formula'),
   name: shortText.min(1),
@@ -241,8 +252,16 @@ export const FormulaData = z.looseObject({
   presetId: z.string().max(64).optional().catch(undefined),
   basis: z.enum(formulaBases),
   values: NutrientValues,
-  /** 每 100 ml 冲好的奶用多少克粉。`basis` 是 per100g 时靠它换算，缺了就不换算。 */
+  /**
+   * 记下的每 100 ml 奶量用多少克粉。`basis` 是 per100g 时靠它换算，缺了就不换算。
+   *
+   * 有 `mix` 时由它算出来，这 100 ml 是加的水量（照罐身“30 ml 水兑 1 勺”冲奶的人，记的就是水量）；
+   * 没有 `mix` 的是旧表单填的“每 100 ml 冲好的奶用多少克粉”。计算只看这一个数，所以不认识 `mix` 的旧版 App
+   * 算出来和新版一样。
+   */
   powderGPer100ml: z.number().positive().max(100).optional().catch(undefined),
+  /** 只是表单里填的原样，给人核对和修改用。和 `powderGPer100ml` 对不上时（旧版 App 改过比例）不显示。 */
+  mix: FormulaMix.optional().catch(undefined),
 });
 export type FormulaData = z.infer<typeof FormulaData>;
 

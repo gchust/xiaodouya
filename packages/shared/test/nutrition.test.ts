@@ -10,8 +10,13 @@ import {
   feedDefaultsAt,
   feedMilkFields,
   feedMilkOf,
+  feedsWithStaleFormula,
+  formulaEditForm,
+  formulaFormCheck,
   formulaFormFromData,
   formulaFromForm,
+  formulaImplausible,
+  formulaMixOf,
   formulaPresets,
   formulaSnapshot,
   isFormulaData,
@@ -19,6 +24,7 @@ import {
   kjToKcal,
   lastFeedDefaults,
   mergeEdit,
+  mixExample,
   type NutrientKey,
   nutrientAmountText,
   nutrientKeys,
@@ -30,6 +36,7 @@ import {
   referenceBandFor,
   regionList,
   regions,
+  setLocale,
   ugToIu,
 } from '../src/index';
 
@@ -450,18 +457,19 @@ describe('预置奶粉', () => {
     expect(preset?.regions).toContain('CN');
   });
 
-  it('合生元派星 1 段按每 100 g 带数值，冲调比例来源没给就空着', () => {
+  it('合生元派星 1 段按每 100 g 带数值，每勺克数没读到就空着', () => {
     const preset = formulaPresets.find((p) => p.id === 'biostime-paixing-1');
     expect(preset?.regions).toContain('CN');
     expect(preset?.label?.basis).toBe('per100g');
-    expect(preset?.label?.powderGPer100ml).toBeUndefined();
+    // 30 ml 水兑 1 勺是仓库所有者说的，每勺多少克没读到，不能拿别的牌子的数代替。
+    expect(preset?.label?.mix).toEqual({ waterMl: 30, scoops: 1 });
     expect(preset?.label?.source.version).toContain('YP20235061');
     if (!preset?.label) throw new Error('缺数值');
     // 没有冲调比例时算不出每 100 ml，不能猜。
     expect(per100mlValues(preset.label).needsRatio).toBe(true);
     const form = presetToForm(preset);
     expect(form.basis).toBe('per100g');
-    expect(form.powderGPer100ml).toBe('');
+    expect(form.mix).toEqual({ water: '30', scoops: '1', scoopG: '' });
     expect(Number(form.fields.energyKcal)).toBeCloseTo(kjToKcal(2113), 3);
     expect(form.fields.proteinG).toBe('10.6');
     // 填上罐身的冲调比例就能算：每 100 ml 用 13 g 粉（虚构的比例）时蛋白质是 1.378 g。
@@ -541,7 +549,8 @@ describe('手动录入', () => {
   const form = (over: Partial<Parameters<typeof formulaFromForm>[0]> = {}) => ({
     name: '虚构奶粉',
     basis: 'per100ml' as const,
-    powderGPer100ml: '',
+    mix: { water: '', scoops: '', scoopG: '' },
+    waterUnit: 'ml' as const,
     energyUnit: 'kcal' as const,
     vitaminDUnit: 'ug' as const,
     fields: {
@@ -589,19 +598,24 @@ describe('手动录入', () => {
     expect(negative.ok).toBe(false);
   });
 
-  it('每 100 g 要冲调比例才能换算：没填可以存，但算不出来', () => {
+  it('每 100 g 要冲调方法才能换算：没填可以存，但算不出来', () => {
     const fields = { ...form().fields, proteinG: '10' };
     const missing = formulaFromForm(form({ basis: 'per100g', fields }));
     if (!missing.ok) throw new Error('应该能存');
     expect(per100mlValues(missing.data).needsRatio).toBe(true);
-    const given = formulaFromForm(form({ basis: 'per100g', fields, powderGPer100ml: '13' }));
+    // 30 ml 水兑 1 勺、每勺 3.9 g（虚构），每 100 ml 水是 13 g 粉
+    const mix = { water: '30', scoops: '1', scoopG: '3.9' };
+    const given = formulaFromForm(form({ basis: 'per100g', fields, mix }));
     if (!given.ok) throw new Error('应该能存');
     expect(per100mlValues(given.data).values.proteinG).toBeCloseTo(1.3, 6);
   });
 
-  it('冲调比例不合理时报错', () => {
-    const result = formulaFromForm(form({ basis: 'per100g', powderGPer100ml: '0' }));
-    expect(result.ok).toBe(false);
+  it('每 100 ml 的标签不带冲调方法，填过的也不存', () => {
+    const mix = { water: '30', scoops: '1', scoopG: '3.9' };
+    const result = formulaFromForm(form({ mix }));
+    if (!result.ok) throw new Error('应该能存');
+    expect(result.data.mix).toBeUndefined();
+    expect(result.data.powderGPer100ml).toBeUndefined();
   });
 
   it('切换单位时已填的数字跟着换算，换回来还是原值', () => {
@@ -928,7 +942,8 @@ describe('和旧版本兼容', () => {
     const saved = formulaFromForm({
       name: '虚构',
       basis: 'per100ml',
-      powderGPer100ml: '',
+      mix: { water: '', scoops: '', scoopG: '' },
+      waterUnit: 'ml',
       energyUnit: 'kcal',
       vitaminDUnit: 'ug',
       fields: {
@@ -949,5 +964,287 @@ describe('和旧版本兼容', () => {
     expect(
       parseCollectionData('event', { type: 'formula', name: '虚构', basis: 'x', values: {} }),
     ).toBeNull();
+  });
+});
+
+describe('冲调方法：照罐身填多少水兑几勺', () => {
+  const paixing = () => {
+    const preset = formulaPresets.find((p) => p.id === 'biostime-paixing-1');
+    if (!preset) throw new Error('缺预置');
+    return presetToForm(preset);
+  };
+
+  it('每 100 g 的数值直接当成每 100 ml 时拦下来：505 kcal 的奶不存在', () => {
+    // 修复前这样能存，150 ml × 6 次算出来蛋白质是参考量的 1048%。
+    const result = formulaFromForm({ ...paixing(), basis: 'per100ml' });
+    expect(result.ok).toBe(false);
+    if (result.ok) return;
+    expect(result.error).toContain('505 kcal');
+    expect(result.error).toContain('60–70 kcal');
+  });
+
+  it('30 ml 水兑 1 勺、每勺 4.4 g（虚构）：按加的水量算，150 ml 是 5 勺 22 g 粉', () => {
+    const form = { ...paixing(), mix: { water: '30', scoops: '1', scoopG: '4.4' } };
+    const result = formulaFromForm(form);
+    if (!result.ok) throw new Error(result.error);
+    expect(result.data.mix).toEqual({ waterMl: 30, scoops: 1, scoopG: 4.4 });
+    expect(result.data.powderGPer100ml).toBeCloseTo(14.6667, 3);
+    // 150 ml 水 = 22 g 粉，蛋白质 22 × 10.6 / 100
+    const per100ml = formulaSnapshot(result.data).per100ml;
+    expect(((per100ml.proteinG ?? 0) * 150) / 100).toBeCloseTo(2.332, 6);
+    expect(formulaMixOf(result.data)).toEqual({ waterMl: 30, scoops: 1, scoopG: 4.4 });
+  });
+
+  it('把 30 ml 当成每勺的克数：每 100 ml 水冲出来 505 kcal，不让保存', () => {
+    const form = { ...paixing(), mix: { water: '30', scoops: '1', scoopG: '30' } };
+    const result = formulaFromForm(form);
+    expect(result.ok).toBe(false);
+    if (result.ok) return;
+    expect(result.error).toContain('505 kcal');
+  });
+
+  it('没有能量时看蛋白质', () => {
+    const form = emptyFormulaForm('虚构');
+    form.basis = 'per100g';
+    form.fields.proteinG = '10.6';
+    form.mix = { water: '30', scoops: '1', scoopG: '10' };
+    const result = formulaFromForm(form);
+    expect(result.ok).toBe(false);
+    if (result.ok) return;
+    expect(result.error).toContain('3.5 g');
+  });
+
+  it('范围留了余量：按水量算偏高一成、医生让冲浓一些的都能存', () => {
+    const form = emptyFormulaForm('虚构');
+    form.fields.energyKcal = '100';
+    form.fields.proteinG = '3';
+    expect(formulaFromForm(form).ok).toBe(true);
+    form.fields.energyKcal = '48';
+    form.fields.proteinG = '0.9';
+    expect(formulaFromForm(form).ok).toBe(true);
+    form.fields.energyKcal = '44';
+    expect(formulaFromForm(form).ok).toBe(false);
+    form.fields.energyKcal = '113';
+    expect(formulaFromForm(form).ok).toBe(false);
+  });
+
+  it('三个数没填全：能存，留着已经填的，算不出来也不猜', () => {
+    const result = formulaFromForm(paixing());
+    if (!result.ok) throw new Error(result.error);
+    expect(result.data.mix).toEqual({ waterMl: 30, scoops: 1 });
+    expect(result.data.powderGPer100ml).toBeUndefined();
+    expect(per100mlValues(result.data).needsRatio).toBe(true);
+    expect(formulaMixOf(result.data)).toBeNull();
+    const again = formulaFormFromData(result.data, 'ml');
+    expect(again.mix).toEqual({ water: '30', scoops: '1', scoopG: '' });
+  });
+
+  it('填错的数字报错，不当成没填', () => {
+    const zero = formulaFromForm({ ...paixing(), mix: { water: '0', scoops: '1', scoopG: '4.4' } });
+    expect(zero.ok).toBe(false);
+    const text = formulaFromForm({ ...paixing(), mix: { water: '30', scoops: '一', scoopG: '4' } });
+    expect(text.ok).toBe(false);
+  });
+
+  it('旧表单填的“每 100 ml 冲好的奶用多少克粉”照旧能算，改别的不丢', () => {
+    const old: FormulaData = {
+      type: 'formula',
+      name: '虚构',
+      basis: 'per100g',
+      values: { proteinG: 10 },
+      powderGPer100ml: 13,
+    };
+    const form = formulaFormFromData(old, 'ml');
+    expect(form.mix).toEqual({ water: '', scoops: '', scoopG: '' });
+    const result = formulaFromForm({ ...form, name: '改名' }, old);
+    if (!result.ok) throw new Error(result.error);
+    expect(result.data.powderGPer100ml).toBe(13);
+    expect(result.data.mix).toBeUndefined();
+    // 填上冲调方法就按新的算
+    const filled = formulaFromForm(
+      { ...form, mix: { water: '30', scoops: '1', scoopG: '4.5' } },
+      old,
+    );
+    if (!filled.ok) throw new Error(filled.error);
+    expect(filled.data.powderGPer100ml).toBeCloseTo(15, 6);
+  });
+
+  it('旧版 App 改过比例之后，留下的冲调方法对不上，不拿来显示', () => {
+    const data: FormulaData = {
+      type: 'formula',
+      name: '虚构',
+      basis: 'per100g',
+      values: { proteinG: 10 },
+      mix: { waterMl: 30, scoops: 1, scoopG: 4.5 },
+      powderGPer100ml: 13,
+    };
+    expect(formulaMixOf(data)).toBeNull();
+    expect(formulaFormFromData(data, 'ml').mix.scoopG).toBe('');
+    expect(per100mlValues(data).values.proteinG).toBeCloseTo(1.3, 6);
+  });
+
+  it('清空冲调方法就是不要了，不沿用以前算出来的比例', () => {
+    const saved = formulaFromForm({
+      ...paixing(),
+      mix: { water: '30', scoops: '1', scoopG: '4.4' },
+    });
+    if (!saved.ok) throw new Error(saved.error);
+    const form = formulaFormFromData(saved.data, 'ml');
+    const cleared = formulaFromForm(
+      { ...form, mix: { water: '', scoops: '', scoopG: '' } },
+      saved.data,
+    );
+    if (!cleared.ok) throw new Error(cleared.error);
+    expect(cleared.data.powderGPer100ml).toBeUndefined();
+    expect(cleared.data.mix).toBeUndefined();
+  });
+
+  it('用盎司的人按盎司填水量：2 fl oz 兑 1 勺 8.7 g（虚构）', () => {
+    const form = emptyFormulaForm('虚构', 'oz');
+    form.basis = 'per100g';
+    form.fields.energyKcal = '510';
+    form.mix = { water: '2', scoops: '1', scoopG: '8.7' };
+    const result = formulaFromForm(form);
+    if (!result.ok) throw new Error(result.error);
+    expect(result.data.mix?.waterMl).toBeCloseTo(59.147, 3);
+    expect(result.data.powderGPer100ml).toBeCloseTo(14.709, 3);
+    expect(formulaFormFromData(result.data, 'oz').mix.water).toBe('2');
+    expect(formulaFormFromData(result.data, 'ml').mix.water).toBe('59.147');
+  });
+
+  it('填的时候就能看到冲出来是多少', () => {
+    const check = formulaFormCheck({
+      ...paixing(),
+      mix: { water: '30', scoops: '1', scoopG: '4.4' },
+    });
+    if (!check.ok) throw new Error(check.error);
+    expect(check.mix).toBe('complete');
+    expect(check.implausible).toBeNull();
+    expect(check.per100ml.energyKcal).toBeCloseTo(74.07, 1);
+    expect(mixExample(check.label, 150)).toEqual({ scoops: 5, powderG: 22 });
+    const partial = formulaFormCheck(paixing());
+    expect(partial.ok && partial.mix).toBe('partial');
+    // 名字没填也能看
+    const unnamed = formulaFormCheck({ ...paixing(), name: '' });
+    expect(unnamed.ok).toBe(true);
+  });
+
+  it('两种语言的提示用同一组数字', () => {
+    const form = { ...paixing(), basis: 'per100ml' as const };
+    const zh = formulaFromForm(form);
+    setLocale('en');
+    const en = formulaFromForm(form);
+    setLocale('zh');
+    if (zh.ok || en.ok) throw new Error('应该拦下来');
+    // 语序不一样，数字出现的先后也不一样，排过序再比。
+    const numbers = (s: string) =>
+      s
+        .match(/\d+(\.\d+)?/g)
+        ?.sort()
+        .join(',');
+    expect(numbers(en.error)).toBe(numbers(zh.error));
+  });
+
+  it('已有的奶粉数值明显不对时能认出来', () => {
+    const wrong: FormulaData = {
+      type: 'formula',
+      name: '合生元 派星 1 段',
+      basis: 'per100g',
+      values: { energyKcal: kjToKcal(2113), proteinG: 10.6 },
+      powderGPer100ml: 30,
+    };
+    expect(formulaImplausible(wrong)?.key).toBe('energyKcal');
+    expect(formulaImplausible({ ...wrong, powderGPer100ml: 14.7 })).toBeNull();
+    // 缺比例的算不出来，谈不上对不对
+    expect(formulaImplausible({ ...wrong, powderGPer100ml: undefined })).toBeNull();
+  });
+});
+
+describe('修改从预置来的奶粉', () => {
+  const fromPreset = (over: Partial<FormulaData>): FormulaData => ({
+    type: 'formula',
+    name: '合生元 派星 1 段',
+    presetId: 'biostime-paixing-1',
+    basis: 'per100g',
+    values: { energyKcal: kjToKcal(2113), proteinG: 10.6 },
+    ...over,
+  });
+
+  it('把 30 填进了旧表单的比例：带出预置的 30 ml 水兑 1 勺，只差每勺克数', () => {
+    const form = formulaEditForm(fromPreset({ powderGPer100ml: 30 }));
+    expect(form.mix).toEqual({ water: '30', scoops: '1', scoopG: '' });
+  });
+
+  it('还没填过比例的也带出来', () => {
+    expect(formulaEditForm(fromPreset({})).mix.water).toBe('30');
+  });
+
+  it('旧表单填的比例看起来正常：不带，保存时才不会把它换成没填全', () => {
+    const existing = fromPreset({ powderGPer100ml: 14.7 });
+    const form = formulaEditForm(existing);
+    expect(form.mix).toEqual({ water: '', scoops: '', scoopG: '' });
+    const saved = formulaFromForm(form, existing);
+    expect(saved.ok && saved.data.powderGPer100ml).toBe(14.7);
+  });
+
+  it('不是从预置来的不带', () => {
+    const form = formulaEditForm(fromPreset({ presetId: undefined, powderGPer100ml: 30 }));
+    expect(form.mix.water).toBe('');
+  });
+});
+
+describe('奶粉数值改了以后，以前的喂奶要不要跟着改', () => {
+  const formula: FormulaData = {
+    type: 'formula',
+    name: '虚构',
+    basis: 'per100ml',
+    values: { proteinG: 1.5 },
+  };
+  const feed = (id: string, over: Record<string, unknown>) => ({
+    id,
+    data: { type: 'feed', at: 1_000, ml: 150, ...over } as EventData,
+  });
+
+  it('只找用这款奶粉、数值不一样的瓶喂，换上现在的数值', () => {
+    const events = [
+      feed('旧', {
+        milkType: 'formula',
+        formulaId: 'f1',
+        formula: { name: '虚构', per100ml: { proteinG: 3 } },
+      }),
+      feed('已经一样', {
+        milkType: 'formula',
+        formulaId: 'f1',
+        formula: { name: '旧名', per100ml: { proteinG: 1.5 } },
+      }),
+      feed('别的奶粉', {
+        milkType: 'formula',
+        formulaId: 'f2',
+        formula: { name: '另一款', per100ml: { proteinG: 3 } },
+      }),
+      feed('母乳', { milkType: 'breast' }),
+      feed('没标注', {}),
+      { id: '尿布', data: { type: 'diaper', at: 1_000, kind: 'wee' } as EventData },
+    ];
+    const stale = feedsWithStaleFormula(events, 'f1', formula);
+    expect(stale.map((e) => e.id)).toEqual(['旧']);
+    expect(stale[0]?.data).toMatchObject({
+      ml: 150,
+      at: 1_000,
+      formulaId: 'f1',
+      formula: { name: '虚构', per100ml: { proteinG: 1.5 } },
+    });
+  });
+
+  it('现在的数值算不出来时不动以前的', () => {
+    const events = [
+      feed('旧', {
+        milkType: 'formula',
+        formulaId: 'f1',
+        formula: { name: '虚构', per100ml: { proteinG: 3 } },
+      }),
+    ];
+    const noRatio: FormulaData = { ...formula, basis: 'per100g' };
+    expect(feedsWithStaleFormula(events, 'f1', noRatio)).toEqual([]);
   });
 });
