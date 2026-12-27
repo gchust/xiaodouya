@@ -167,17 +167,83 @@ export function feedsWithStaleFormula(
 ): { id: string; data: FeedEvent }[] {
   const snapshot = formulaSnapshot(formula);
   if (!nutrientKeys.some((key) => snapshot.per100ml[key] !== undefined)) return [];
-  const same = (a: number | undefined, b: number | undefined) =>
-    a === undefined || b === undefined ? a === b : Math.abs(a - b) <= 1e-9 * Math.max(1, b);
   const stale: { id: string; data: FeedEvent }[] = [];
   for (const { id, data } of events) {
-    if (data.type !== 'feed' || isBreastFeed(data)) continue;
-    if (data.milkType !== 'formula' || data.formulaId !== formulaId) continue;
-    const recorded = data.formula?.per100ml ?? {};
-    if (nutrientKeys.every((key) => same(recorded[key], snapshot.per100ml[key]))) continue;
+    if (!usesFormula(data, formulaId)) continue;
+    if (samePer100ml(data.formula?.per100ml, snapshot.per100ml)) continue;
     stale.push({ id, data: { ...data, formula: snapshot } });
   }
   return stale;
+}
+
+const usesFormula = (data: EventData, formulaId: string): data is FeedEvent =>
+  data.type === 'feed' &&
+  !isBreastFeed(data) &&
+  data.milkType === 'formula' &&
+  data.formulaId === formulaId;
+
+function samePer100ml(
+  a: FormulaSnapshot['per100ml'] | undefined,
+  b: FormulaSnapshot['per100ml'] | undefined,
+): boolean {
+  const same = (x: number | undefined, y: number | undefined) =>
+    x === undefined || y === undefined ? x === y : Math.abs(x - y) <= 1e-9 * Math.max(1, y);
+  return nutrientKeys.every((key) => same(a?.[key], b?.[key]));
+}
+
+/** 读写记录的地方。`events` 每次都要读到最新的：写一条要等落盘，这期间同步可能改了别的。 */
+export interface FeedRecords {
+  events(): readonly { id: string; data: EventData }[];
+  write(id: string, data: EventData): Promise<void>;
+}
+
+export interface FeedFormulaChange {
+  id: string;
+  /** 换之前记录上的快照，撤销时放回去。 */
+  previous: FormulaSnapshot | undefined;
+  written: FormulaSnapshot;
+}
+
+/**
+ * 把用这款奶粉的喂奶逐条换成现在的数值，返回换了哪些。
+ *
+ * 每写一条之前都重新读这一条，只换快照：一批要写很多条，每条都等落盘，这期间家人的修改可能同步进来。
+ * 拿开始时读到的整条记录去写，会把刚同步来的奶量、备注盖掉，还会把刚删掉的喂奶写回来
+ * （写入总是比现有版本新，而且不带删除标记）。已经删掉的、换了奶粉的、数值已经一样的都跳过。
+ */
+export async function updateFeedFormulas(
+  records: FeedRecords,
+  formulaId: string,
+  formula: FormulaData,
+): Promise<FeedFormulaChange[]> {
+  const changes: FeedFormulaChange[] = [];
+  for (const { id } of feedsWithStaleFormula(records.events(), formulaId, formula)) {
+    const current = records.events().find((entry) => entry.id === id);
+    const [next] = current ? feedsWithStaleFormula([current], formulaId, formula) : [];
+    if (!current || !next?.data.formula) continue;
+    const previous = current.data.type === 'feed' ? current.data.formula : undefined;
+    await records.write(id, next.data);
+    changes.push({ id, previous, written: next.data.formula });
+  }
+  return changes;
+}
+
+/**
+ * 撤销 `updateFeedFormulas`：把快照放回去。同样逐条重新读、只动快照；
+ * 这条喂奶之后被删了、换了奶粉、或者快照又被改过（不再是我们写的那份）就不动它。
+ */
+export async function restoreFeedFormulas(
+  records: FeedRecords,
+  formulaId: string,
+  changes: readonly FeedFormulaChange[],
+): Promise<void> {
+  for (const { id, previous, written } of changes) {
+    const current = records.events().find((entry) => entry.id === id)?.data;
+    if (!current || !usesFormula(current, formulaId)) continue;
+    if (!samePer100ml(current.formula?.per100ml, written.per100ml)) continue;
+    const { formula: _written, ...rest } = current;
+    await records.write(id, previous ? { ...rest, formula: previous } : rest);
+  }
 }
 
 /**

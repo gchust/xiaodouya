@@ -36,8 +36,10 @@ import {
   referenceBandFor,
   regionList,
   regions,
+  restoreFeedFormulas,
   setLocale,
   ugToIu,
+  updateFeedFormulas,
 } from '../src/index';
 
 const HOUR = 3_600_000;
@@ -1246,5 +1248,113 @@ describe('奶粉数值改了以后，以前的喂奶要不要跟着改', () => {
     ];
     const noRatio: FormulaData = { ...formula, basis: 'per100g' };
     expect(feedsWithStaleFormula(events, 'f1', noRatio)).toEqual([]);
+  });
+});
+
+describe('一起更新以前的喂奶：一条条写的时候，别的修改可能同步进来', () => {
+  const formula: FormulaData = {
+    type: 'formula',
+    name: '虚构',
+    basis: 'per100ml',
+    values: { proteinG: 1.5 },
+  };
+  const old = { name: '虚构', per100ml: { proteinG: 3 } };
+  const feed = (ml: number, over: Record<string, unknown> = {}) =>
+    ({
+      type: 'feed',
+      at: 1_000,
+      ml,
+      milkType: 'formula',
+      formulaId: 'f1',
+      formula: old,
+      ...over,
+    }) as EventData;
+
+  /** 假的记录库。`onWrite` 在每次写入落盘前执行，模拟这时同步进来的修改。 */
+  function store(
+    initial: Record<string, EventData>,
+    onWrite?: (id: string, map: Map<string, EventData>) => void,
+  ) {
+    const map = new Map(Object.entries(initial));
+    const writes: string[] = [];
+    return {
+      map,
+      writes,
+      events: () => [...map].map(([id, data]) => ({ id, data })),
+      write: async (id: string, data: EventData) => {
+        onWrite?.(id, map);
+        writes.push(id);
+        map.set(id, data);
+      },
+    };
+  }
+  const proteinOf = (data: EventData | undefined) =>
+    data?.type === 'feed' ? data.formula?.per100ml.proteinG : undefined;
+
+  it('写第一条时第二条的奶量被家人改了：只换快照，新的奶量留着', async () => {
+    const records = store({ a: feed(150), b: feed(150) }, (id, map) => {
+      if (id === 'a') map.set('b', feed(90, { note: '吐了一些' }));
+    });
+    const changes = await updateFeedFormulas(records, 'f1', formula);
+    expect(changes.map((c) => c.id)).toEqual(['a', 'b']);
+    expect(records.map.get('b')).toMatchObject({ ml: 90, note: '吐了一些' });
+    expect(proteinOf(records.map.get('b'))).toBe(1.5);
+  });
+
+  it('写第一条时第二条被删了：不把它写回来', async () => {
+    const records = store({ a: feed(150), b: feed(150) }, (id, map) => {
+      if (id === 'a') map.delete('b');
+    });
+    const changes = await updateFeedFormulas(records, 'f1', formula);
+    expect(changes.map((c) => c.id)).toEqual(['a']);
+    expect(records.map.has('b')).toBe(false);
+    expect(records.writes).toEqual(['a']);
+  });
+
+  it('写第一条时第二条换了奶粉或改成母乳：不动它', async () => {
+    const records = store({ a: feed(150), b: feed(150), c: feed(150) }, (id, map) => {
+      if (id !== 'a') return;
+      map.set(
+        'b',
+        feed(150, { formulaId: 'f2', formula: { name: '另一款', per100ml: { proteinG: 9 } } }),
+      );
+      map.set('c', { type: 'feed', at: 1_000, ml: 150, milkType: 'breast' } as EventData);
+    });
+    await updateFeedFormulas(records, 'f1', formula);
+    expect(records.writes).toEqual(['a']);
+    expect(proteinOf(records.map.get('b'))).toBe(9);
+  });
+
+  it('撤销：放回原来的快照，这期间改的奶量留着', async () => {
+    const records = store({ a: feed(150), b: feed(150) });
+    const changes = await updateFeedFormulas(records, 'f1', formula);
+    records.map.set('a', { ...(records.map.get('a') as EventData), ml: 120 } as EventData);
+    await restoreFeedFormulas(records, 'f1', changes);
+    expect(records.map.get('a')).toMatchObject({ ml: 120, formula: old });
+    expect(proteinOf(records.map.get('b'))).toBe(3);
+  });
+
+  it('撤销：之后被删的、换了奶粉的、快照又被改过的不动', async () => {
+    const records = store({ a: feed(150), b: feed(150), c: feed(150) });
+    const changes = await updateFeedFormulas(records, 'f1', formula);
+    records.map.delete('a');
+    records.map.set(
+      'b',
+      feed(150, { formulaId: 'f2', formula: { name: '另一款', per100ml: { proteinG: 9 } } }),
+    );
+    records.map.set('c', feed(150, { formula: { name: '虚构', per100ml: { proteinG: 2 } } }));
+    records.writes.length = 0;
+    await restoreFeedFormulas(records, 'f1', changes);
+    expect(records.writes).toEqual([]);
+    expect(records.map.has('a')).toBe(false);
+    expect(proteinOf(records.map.get('c'))).toBe(2);
+  });
+
+  it('原来没有快照的喂奶，撤销后还是没有', async () => {
+    const records = store({ a: feed(150, { formula: undefined }) });
+    const changes = await updateFeedFormulas(records, 'f1', formula);
+    expect(proteinOf(records.map.get('a'))).toBe(1.5);
+    await restoreFeedFormulas(records, 'f1', changes);
+    expect(records.map.get('a')).not.toHaveProperty('formula');
   });
 });

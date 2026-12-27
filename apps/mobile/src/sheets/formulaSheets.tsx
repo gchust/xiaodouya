@@ -1,7 +1,9 @@
 import {
   changeFormUnit,
   emptyFormulaForm,
+  type FeedFormulaChange,
   type FeedMilk,
+  type FeedRecords,
   type FormulaData,
   type FormulaForm,
   type FormulaPreset,
@@ -20,8 +22,10 @@ import {
   nutrientMeta,
   presetsForRegion,
   presetToForm,
+  restoreFeedFormulas,
   scaleFor,
   t,
+  updateFeedFormulas,
 } from '@xiaodouya/shared';
 import { useEffect, useRef, useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
@@ -510,23 +514,21 @@ function UpdatePastFeeds({
   }, [sheet]);
   const update = async () => {
     setBusy(true);
-    // 问的这会儿可能又同步来了别的修改，按现在的记录重新找一遍。
-    const all = app.store.getSnapshot().all.events;
-    const stale = feedsWithStaleFormula(all, formulaId, formula);
-    const ids = new Set(stale.map((feed) => feed.id));
-    const before = all.filter((entry) => ids.has(entry.id));
+    // 每写一条之前重新读那一条、只换快照（`updateFeedFormulas`）：这期间同步来的修改和删除不能被盖掉。
+    const records: FeedRecords = {
+      events: () => app.store.getSnapshot().all.events,
+      write: (id, data) => app.store.write('event', id, data),
+    };
+    let changes: FeedFormulaChange[] = [];
     try {
-      for (const feed of stale) await app.store.write('event', feed.id, feed.data);
+      changes = await updateFeedFormulas(records, formulaId, formula);
     } finally {
       void app.syncNow();
     }
     onDone();
-    toast(t().nutritionUi.pastUpdated(stale.length), {
+    toast(t().nutritionUi.pastUpdated(changes.length), {
       undo: () => {
-        void (async () => {
-          for (const entry of before) await app.store.write('event', entry.id, entry.data);
-          void app.syncNow();
-        })();
+        void restoreFeedFormulas(records, formulaId, changes).finally(() => void app.syncNow());
       },
     });
   };
