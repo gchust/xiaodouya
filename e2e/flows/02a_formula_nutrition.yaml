@@ -1,4 +1,5 @@
-# 奶粉营养：没标注时不安慰；手动配置、沿用上一次、预置只有名字、预置按每 100 g 缺冲调比例、按部分字段估算。
+# 奶粉营养：没标注时不安慰；手动配置、沿用上一次、预置只有名字、预置按每 100 g 照罐身填冲调方法（填错拦下来）、
+# 按部分字段估算、改了数值后以前的喂奶一起更新。
 # 不依赖 02：ls 的排序跟语言环境有关，这个流程可能排在 02 前面。
 appId: com.gchust.xiaodouya
 ---
@@ -71,7 +72,7 @@ appId: com.gchust.xiaodouya
     element: { text: 还没有营养数据，请对照罐身录入 }
 - assertVisible: 合生元 派星 2 段
 - takeScreenshot: .artifacts/e2e-02a-name-only-listed
-# 预置按每 100 g 带数值、没有冲调比例：表单停在每 100 g，保存后提示还缺比例，不猜
+# 预置按每 100 g 带数值，冲调方法只读到“30 ml 水兑 1 勺”：每勺克数空着，保存后提示还缺，不猜
 - scrollUntilVisible:
     element: { id: nutrition-add-formula }
     direction: UP
@@ -82,7 +83,16 @@ appId: com.gchust.xiaodouya
 - assertNotVisible: { id: formula-name-only }
 - assertVisible:
     text: .*YP20235061.*
-- assertVisible: { id: formula-ratio }
+- scrollUntilVisible:
+    element: { id: formula-mix-check }
+- assertVisible:
+    id: formula-mix-water
+    text: "30"
+- assertVisible:
+    id: formula-mix-scoops
+    text: "1"
+- assertVisible:
+    text: 三个数都填上才能算.*
 - takeScreenshot: .artifacts/e2e-02a-preset-per100g
 - scrollUntilVisible:
     element: { id: formula-save }
@@ -92,8 +102,54 @@ appId: com.gchust.xiaodouya
     timeout: 10000
 - scrollUntilVisible:
     element: { id: formula-row-合生元 派星 1 段 }
-- assertVisible: 还缺冲调比例，算不出来
+- assertVisible: 还缺冲调方法，算不出来
 - takeScreenshot: .artifacts/e2e-02a-per100g-listed
+# 把水量当成每勺的克数（30 g）：当场写出冲出来是 505 kcal，不让保存。issue：蛋白质算成参考量的好几倍
+- tapOn: { id: formula-row-合生元 派星 1 段 }
+- assertVisible: 修改奶粉
+- scrollUntilVisible:
+    element: { id: formula-mix-check }
+- tapOn: { id: formula-mix-scoop-g }
+- inputText: "30"
+- hideKeyboard
+- scrollUntilVisible:
+    element: { id: formula-mix-check }
+- assertVisible:
+    text: .*每 100 ml 的能量是 505 kcal，婴儿配方奶一般在 60–70 kcal 左右.*
+- takeScreenshot: .artifacts/e2e-02a-mix-wrong
+- scrollUntilVisible:
+    element: { id: formula-save }
+- tapOn: { id: formula-save }
+- assertVisible: { id: formula-error }
+- assertVisible: { id: formula-save }
+- takeScreenshot: .artifacts/e2e-02a-mix-wrong-blocked
+# 改成每勺 4.4 g（虚构）：按平时的奶量（90 ml）写出要几勺、多少克粉，能保存
+- scrollUntilVisible:
+    element: { id: formula-mix-scoop-g }
+    direction: UP
+- tapOn: { id: formula-mix-scoop-g }
+- eraseText: 4
+- inputText: "4.4"
+- hideKeyboard
+- scrollUntilVisible:
+    element: { id: formula-mix-check }
+- assertVisible: 90ml 水要 3 勺，约 13.2 g 粉
+- assertVisible: 每 100 ml 水：74 kcal、蛋白质 1.6 g
+- assertVisible: 用这款奶粉记喂奶时，奶量按加的水量算。
+- takeScreenshot: .artifacts/e2e-02a-mix-right
+- scrollUntilVisible:
+    element: { id: formula-save }
+- assertNotVisible: { id: formula-error }
+- tapOn: { id: formula-save }
+- extendedWaitUntil:
+    notVisible: { id: formula-save }
+    timeout: 10000
+# 没有喂奶用过这款，不问“以前的喂奶”
+- assertNotVisible: { id: formula-update-past }
+- scrollUntilVisible:
+    element: { id: formula-row-合生元 派星 1 段 }
+- assertVisible: 30ml 水兑 1 勺 · 奶量按加的水量算
+- takeScreenshot: .artifacts/e2e-02a-mix-listed
 - scrollUntilVisible:
     element: { id: nutrition-back }
     direction: UP
@@ -218,9 +274,30 @@ appId: com.gchust.xiaodouya
 - scrollUntilVisible:
     element: { id: formula-save }
 - tapOn: { id: formula-save }
+# 数值变了，而且已经有喂奶用这款：问以前的要不要一起更新。更新后，刚才还是数据不足的铁能算了
 - extendedWaitUntil:
-    notVisible: { id: formula-save }
+    visible: { id: formula-update-past }
     timeout: 10000
+- assertVisible: 以前的喂奶也按新的算吗？
+- assertVisible:
+    id: formula-update-past-body
+    text: 这款奶粉已经记了 .* 次喂奶，它们存的是修改前的数值。
+- takeScreenshot: .artifacts/e2e-02a-update-past
+- tapOn: { id: formula-update-past }
+- extendedWaitUntil:
+    visible:
+      text: 已更新 .* 次喂奶
+    timeout: 10000
+- takeScreenshot: .artifacts/e2e-02a-past-updated
+- scrollUntilVisible:
+    element: { id: nutrient-ironMg-status }
+    direction: UP
+- assertVisible:
+    id: nutrient-ironMg-status
+    text: 目前已摄入 .*%
+- extendedWaitUntil:
+    notVisible: { id: toast }
+    timeout: 15000
 - scrollUntilVisible:
     element: { id: nutrition-back }
     direction: UP

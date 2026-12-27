@@ -1,0 +1,109 @@
+# 旧表单把“30 ml 水兑 1 勺”的 30 填成了“每 100 ml 冲好的奶用多少克粉”，蛋白质算成参考量的三倍多（仓库所有者 2026-12-27 报的）。
+# 这样的奶粉：营养页提示数值不对；点开带出预置的 30 ml 水兑 1 勺，补上每勺克数就能存；
+# 保存时问以前的喂奶要不要一起更新，更新后三天前那一天的蛋白质从 4.8 g 变成 2.3 g。
+# 数据走接口写进去（新表单存不出来），最后删掉，不留给后面的流程。
+appId: com.gchust.xiaodouya
+---
+- runScript:
+    file: ../helpers/old-formula-ratio.js
+    env:
+      EMAIL: admin-${RUN_ID}@example.test
+      RUN_ID: ${RUN_ID}
+- launchApp
+- extendedWaitUntil:
+    visible: { id: today-screen }
+    timeout: 30000
+- scrollUntilVisible:
+    element: { id: nutrition-entry }
+- tapOn: { id: nutrition-entry }
+- extendedWaitUntil:
+    visible: { id: nutrition-screen }
+    timeout: 10000
+# 三天前：150 ml 按错的比例算出 4.8 g 蛋白质（10.6 × 30% × 1.5）
+- tapOn: { id: nutrition-prev }
+- tapOn: { id: nutrition-prev }
+- tapOn: { id: nutrition-prev }
+- extendedWaitUntil:
+    visible: 已算 4.8 g / 参考 9.1 g
+    timeout: 30000
+- takeScreenshot: .artifacts/e2e-02b-old-ratio-day
+- scrollUntilVisible:
+    element: { id: formula-sub-旧表单的奶粉 }
+- assertVisible:
+    id: formula-sub-旧表单的奶粉
+    text: 数值看起来不对，请对照罐身核对
+- takeScreenshot: .artifacts/e2e-02b-old-ratio-listed
+# 点开：带出预置的 30 ml 水兑 1 勺，只差每勺克数
+- tapOn: { id: formula-row-旧表单的奶粉 }
+- assertVisible: 修改奶粉
+- scrollUntilVisible:
+    element: { id: formula-mix-check }
+- assertVisible:
+    id: formula-mix-water
+    text: "30"
+- assertVisible:
+    id: formula-mix-scoops
+    text: "1"
+- assertVisible:
+    text: 三个数都填上才能算.*
+- takeScreenshot: .artifacts/e2e-02b-old-ratio-editor
+- tapOn: { id: formula-mix-scoop-g }
+- inputText: "4.4"
+- hideKeyboard
+- scrollUntilVisible:
+    element: { id: formula-mix-check }
+- assertVisible: 每 100 ml 水：74 kcal、蛋白质 1.6 g
+- scrollUntilVisible:
+    element: { id: formula-save }
+- tapOn: { id: formula-save }
+# 一条喂奶存的是修改前的数值
+- extendedWaitUntil:
+    visible: { id: formula-update-past }
+    timeout: 10000
+- assertVisible:
+    id: formula-update-past-body
+    text: 这款奶粉已经记了 1 次喂奶，它们存的是修改前的数值。
+- tapOn: { id: formula-update-past }
+- extendedWaitUntil:
+    visible: 已更新 1 次喂奶
+    timeout: 10000
+- extendedWaitUntil:
+    notVisible: { id: toast }
+    timeout: 15000
+- assertVisible:
+    id: formula-sub-旧表单的奶粉
+    text: 30ml 水兑 1 勺 · 奶量按加的水量算
+# 还停在三天前那一天：150 ml 水是 5 勺 22 g 粉，蛋白质 2.3 g
+- scrollUntilVisible:
+    element: { text: 已算 2.3 g / 参考 9.1 g }
+    direction: UP
+- takeScreenshot: .artifacts/e2e-02b-old-ratio-fixed
+# 删掉测试数据，等它同步到手机
+- runScript:
+    file: ../helpers/old-formula-ratio.js
+    env:
+      EMAIL: admin-${RUN_ID}@example.test
+      RUN_ID: ${RUN_ID}
+      ACTION: delete
+- launchApp
+- extendedWaitUntil:
+    visible: { id: today-screen }
+    timeout: 30000
+- scrollUntilVisible:
+    element: { id: nutrition-entry }
+- tapOn: { id: nutrition-entry }
+- extendedWaitUntil:
+    visible: { id: nutrition-screen }
+    timeout: 10000
+- scrollUntilVisible:
+    element: { id: nutrition-add-formula }
+- extendedWaitUntil:
+    notVisible: { id: formula-row-旧表单的奶粉 }
+    timeout: 30000
+- scrollUntilVisible:
+    element: { id: nutrition-back }
+    direction: UP
+- tapOn: { id: nutrition-back }
+- extendedWaitUntil:
+    visible: { id: today-screen }
+    timeout: 10000

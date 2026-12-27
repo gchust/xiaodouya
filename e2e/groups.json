@@ -52,6 +52,7 @@
         "01a_double_tap",
         "02_records",
         "02a_formula_nutrition",
+        "02b_formula_old_ratio",
         "02d_diaper_details",
         "02e_minutes_ago",
         "06_offline",
@@ -87,6 +88,7 @@
     }
   },
   "requires": {
+    "02b_formula_old_ratio": ["02a_formula_nutrition"],
     "11a1_edit_feed": ["02_records"],
     "09a_growth_curves": ["09_growth"],
     "11a2_backfill_sleep_growth": ["09_growth"],

@@ -1,9 +1,11 @@
+import type { VolumeUnit } from '../domain/units';
 import { L, type Localized, localized } from '../i18n';
-import type { FormulaBasis, NutrientValues } from '../schemas';
+import type { FormulaBasis, FormulaData, FormulaMix, NutrientValues } from '../schemas';
 import {
   emptyFormulaForm,
   type FormulaForm,
   formulaFormFromData,
+  formulaImplausible,
   iuToUg,
   kjToKcal,
 } from './nutrition';
@@ -24,8 +26,11 @@ export interface FormulaPreset {
   label: null | {
     basis: FormulaBasis;
     values: NutrientValues;
-    /** 来源给了冲调比例才写；按每 100 g 而没有它时，选中后要用户照罐身的冲调表补上。 */
-    powderGPer100ml?: number;
+    /**
+     * 罐身的冲调方法，读到几项写几项。按每 100 g 而三项不全时，选中后要用户照罐身补上才能算。
+     * 每勺克数各个牌子不一样，没读到不能拿别的牌子的数代替。
+     */
+    mix?: FormulaMix;
     source: { label: string; url: string; readOn: string; version: string };
   };
 }
@@ -39,7 +44,7 @@ type PresetInput = Omit<FormulaPreset, 'name' | 'label'> & {
   label: null | {
     basis: FormulaBasis;
     values: NutrientValues;
-    powderGPer100ml?: number;
+    mix?: FormulaMix;
     source: { label: Localized; url: string; readOn: string; version: Localized };
   };
 };
@@ -56,8 +61,11 @@ const presetData: readonly PresetInput[] = [
     //   这个页面的成分表里没有 HMO，所以不能确定它就是京东上的“新版”，要看罐身的国食注字是不是 YP20235061。
     // - 总局特殊食品信息查询平台（tsspxx.gsxt.gov.cn）在这台机器上返回 502 或连不上；合生元官网只有宣传图，图片 CDN 返回 403。
     //
-    // 页面是每 100 克奶粉，只抄了这里用的七项；能量 2113 kJ 按 4.184 换成 kcal。页面没有冲调比例，不拿“几勺加多少水”换算，
-    // 所以 `powderGPer100ml` 空着，选中后要照罐身的冲调表填每 100 ml 冲好的奶用多少克粉才能算。
+    // 页面是每 100 克奶粉，只抄了这里用的七项；能量 2113 kJ 按 4.184 换成 kcal。
+    //
+    // 冲调方法页面上没有。“30 ml 水兑 1 勺”是仓库所有者 2026-12-27 照自己家那罐说的，没有读到罐身照片或官方原文。
+    // 每勺多少克没读到（搜过，没有可靠来源；各个牌子的勺子不一样大，不能猜），所以空着：
+    // 选中后要照罐身填上这一个数才能算，填之前显示“还缺冲调方法”。
     id: 'biostime-paixing-1',
     name: '合生元 派星 1 段',
     regions: ['CN'],
@@ -72,6 +80,7 @@ const presetData: readonly PresetInput[] = [
         ironMg: 3.2,
         vitaminDUg: 12.9,
       },
+      mix: { waterMl: 30, scoops: 1 },
       source: {
         label: L(
           '第三方网站纽奶乐整理的配方注册信息（仓库所有者指定采用，未经总局或合生元官方原文核对）',
@@ -178,12 +187,26 @@ export function presetsForRegion(regionId: string): FormulaPreset[] {
   return [...formulaPresets].sort((a, b) => rank(a) - rank(b));
 }
 
-export function presetToForm(preset: FormulaPreset): FormulaForm {
-  if (!preset.label) return emptyFormulaForm(preset.name);
-  return formulaFormFromData({
-    name: preset.name,
-    basis: preset.label.basis,
-    values: preset.label.values,
-    powderGPer100ml: preset.label.powderGPer100ml,
-  });
+export function presetToForm(preset: FormulaPreset, waterUnit: VolumeUnit = 'ml'): FormulaForm {
+  if (!preset.label) return emptyFormulaForm(preset.name, waterUnit);
+  const { basis, values, mix } = preset.label;
+  return formulaFormFromData({ name: preset.name, basis, values, mix }, waterUnit);
+}
+
+/**
+ * 修改已有奶粉时的表单。从预置来的奶粉还没有能用的冲调方法时（没填过，或者旧表单里填的比例明显不对），
+ * 把预置读到的那几项带出来，剩下的照罐身补上就行。旧表单填的比例看起来正常的不带：
+ * 带出半截冲调方法，保存时会把本来能算的比例换成“还没填全”。
+ */
+export function formulaEditForm(existing: FormulaData, waterUnit: VolumeUnit = 'ml'): FormulaForm {
+  const form = formulaFormFromData(existing, waterUnit);
+  const blank = !form.mix.water && !form.mix.scoops && !form.mix.scoopG;
+  if (existing.basis !== 'per100g' || !blank) return form;
+  if (existing.powderGPer100ml && !formulaImplausible(existing)) return form;
+  const mix = formulaPresets.find((preset) => preset.id === existing.presetId)?.label?.mix;
+  if (!mix) return form;
+  return {
+    ...form,
+    mix: formulaFormFromData({ ...existing, powderGPer100ml: undefined, mix }, waterUnit).mix,
+  };
 }

@@ -102,6 +102,11 @@ export function toDisplayExact(metric: number, unit: string): number {
   }
 }
 
+/** 显示单位 → 毫升，不取整。冲调方法里的水量用：2 fl oz 取整成 59 ml，算出来的每勺克数就差了一点。 */
+export function volumeToMlExact(display: number, unit: VolumeUnit): number {
+  return unit === 'oz' ? display * ML_PER_OZ : display;
+}
+
 /**
  * 显示单位 → 公制。奶量必须是整数毫升（校验要求）；其他保留足够的小数位，
  * 让显示值换算回来不变：摄氏度只留 1 位的话 99.2°F 会回不来。

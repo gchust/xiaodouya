@@ -1,3 +1,4 @@
+import { toDisplayExact, type VolumeUnit, volumeToMlExact } from '../domain/units';
 import { t } from '../i18n';
 import type {
   EventData,
@@ -64,7 +65,7 @@ export const kcalToKj = (kcal: number) => kcal * KJ_PER_KCAL;
 
 // ─── 每 100 ml 冲调后 ───────────────────────────────────────
 
-type FormulaLabel = Pick<FormulaData, 'basis' | 'values' | 'powderGPer100ml'>;
+type FormulaLabel = Pick<FormulaData, 'basis' | 'values' | 'powderGPer100ml' | 'mix'>;
 
 /** 只取认识的营养素，缺失的不写键。 */
 function presentNutrients(values: NutrientValues, scale = 1): NutrientValues {
@@ -77,8 +78,11 @@ function presentNutrients(values: NutrientValues, scale = 1): NutrientValues {
 }
 
 /**
- * 标签可能按每 100 ml 冲好的奶，也可能按每 100 g 粉。后者只能用标签给的冲调比例换算：
- * 水量和冲好的奶量并不相等（粉本身占体积），不能拿“多少水加几勺”去猜。
+ * 记下的每 100 ml 奶量里有多少。标签可能按每 100 ml 冲好的奶，也可能按每 100 g 粉，后者要知道
+ * 每 100 ml 用了多少克粉（`powderGPer100ml`）。
+ *
+ * 水量和冲好的奶量并不相等（粉本身占体积），所以不去猜冲好后是多少：填了冲调方法的奶粉，奶量就按加的水量算，
+ * 粉的克数由勺数直接得出。见下面的“冲调方法”。
  */
 export function per100mlValues(formula: FormulaLabel): {
   values: NutrientValues;
@@ -107,12 +111,115 @@ export function formulaDataGaps(formula: FormulaData): {
   return { needsRatio, missing: nutrientKeys.filter((key) => values[key] === undefined) };
 }
 
+// ─── 冲调方法 ───────────────────────────────────────────────
+
+/**
+ * 罐身的冲调表写的是“30 ml 水兑 1 平匙”，旁边印着每平匙约几克。表单就问这三个数：原来问的
+ * “每 100 ml 冲好的奶用多少克粉”罐身上没有，把 30 填进去，蛋白质就成了参考量的三倍多。
+ *
+ * 填了冲调方法的奶粉，记下的奶量按加的水量算（仓库所有者 2026-12-27 确认）：150 ml 水、30 ml 兑 1 勺就是 5 勺，
+ * 粉的克数不用猜冲好后涨了多少。有人记的是冲好后瓶子上的刻度的话会多算约一成，界面写明“奶量按加的水量算”。
+ */
+export interface FormulaMixComplete {
+  waterMl: number;
+  scoops: number;
+  scoopG: number;
+}
+
+const mixRatio = (mix: FormulaMixComplete) => (mix.scoops * mix.scoopG * 100) / mix.waterMl;
+
+type MixSource = Pick<FormulaData, 'basis' | 'powderGPer100ml' | 'mix'>;
+
+/**
+ * 三项都有、并且和 `powderGPer100ml` 对得上的冲调方法，否则是 null。
+ *
+ * 旧版 App 不认识 `mix`，在那边改比例只会改 `powderGPer100ml`，留下的 `mix` 就对不上了。
+ * 计算一直只看 `powderGPer100ml`，对不上的 `mix` 不拿来显示，也不带进表单。
+ */
+export function formulaMixOf(formula: MixSource): FormulaMixComplete | null {
+  const { waterMl, scoops, scoopG } = formula.mix ?? {};
+  const ratio = formula.powderGPer100ml;
+  if (formula.basis !== 'per100g' || !waterMl || !scoops || !scoopG || !ratio) return null;
+  const mix = { waterMl, scoops, scoopG };
+  return Math.abs(mixRatio(mix) - ratio) <= 1e-9 * ratio ? mix : null;
+}
+
+const round1 = (value: number) => Number(value.toFixed(1));
+
+/** 这么多水要几勺、多少克粉。给表单里的核对用，一眼能看出和平时冲的是不是一回事。 */
+export function mixExample(
+  formula: MixSource,
+  waterMl: number,
+): { scoops: number; powderG: number } | null {
+  const mix = formulaMixOf(formula);
+  if (!mix) return null;
+  return {
+    scoops: round1((waterMl / mix.waterMl) * mix.scoops),
+    powderG: round1((waterMl * mixRatio(mix)) / 100),
+  };
+}
+
+// ─── 数值像不像婴儿奶 ───────────────────────────────────────
+
+/**
+ * 只用来拦明显填错的数字（把每 100 g 的数值当成每 100 ml、把水量填成每勺克数），不评价奶粉。
+ *
+ * 来源：Codex《婴儿配方及特殊医用婴儿配方食品标准》CODEX STAN 72-1981（2007 年修订，2015 年修正）中文版，
+ * 2026-12-27 读的 fao.org 上的 PDF（CXS_072c_2015.pdf）。
+ * - 3.1.2：按说明书配制的即食婴儿配方食品，每 100 mL 不低于 60 kcal（250 kJ），不高于 70 kcal（295 kJ）。
+ * - 3.1.3：蛋白质每 100 kcal 最低 1.8 g、最高 3.0 g。换成每 100 mL 是 60×1.8/100 到 70×3.0/100，即 1.08–2.1 g。
+ *
+ * 余量是自己定的，没有文献依据：低于下限的 0.75 倍、高于上限的 1.6 倍才拦（能量 45–112 kcal，蛋白质 0.81–3.36 g）。
+ * 要留出来的有：按加的水量算比按冲好的奶高约一成（PITFALLS“奶粉标签要看清是哪种形态”），
+ * 早产儿奶粉和医生要求冲浓一些的情况。填错的数字离得很远（505 kcal、152 kcal），不靠边界来分。
+ */
+const TYPICAL_PER_100ML = {
+  energyKcal: [60, 70],
+  proteinG: [(60 * 1.8) / 100, (70 * 3.0) / 100],
+} as const;
+const PLAUSIBLE_LOW = 0.75;
+const PLAUSIBLE_HIGH = 1.6;
+
+export interface FormulaImplausible {
+  key: keyof typeof TYPICAL_PER_100ML;
+  /** 算出来的每 100 ml 含量。 */
+  amount: number;
+  typical: readonly [number, number];
+}
+
+/** 算得出每 100 ml、并且明显不像婴儿奶时返回是哪一项。算不出来（缺比例、没填）的谈不上对不对。 */
+export function formulaImplausible(formula: FormulaLabel): FormulaImplausible | null {
+  const { values } = per100mlValues(formula);
+  for (const key of ['energyKcal', 'proteinG'] as const) {
+    const amount = values[key];
+    if (amount === undefined) continue;
+    const typical = TYPICAL_PER_100ML[key];
+    if (amount < typical[0] * PLAUSIBLE_LOW || amount > typical[1] * PLAUSIBLE_HIGH) {
+      return { key, amount, typical };
+    }
+  }
+  return null;
+}
+
+export function formulaImplausibleText(found: FormulaImplausible, basis: FormulaBasis): string {
+  const { unit, decimals, label } = nutrientMeta[found.key];
+  const [low, high] = found.typical;
+  return t().domain.nutrition.implausible(
+    label,
+    formatNutrientAmount(found.key, found.amount),
+    `${low.toFixed(decimals)}–${high.toFixed(decimals)} ${unit}`,
+    basis === 'per100g',
+  );
+}
+
 // ─── 手动录入 ───────────────────────────────────────────────
 
 export interface FormulaForm {
   name: string;
   basis: FormulaBasis;
-  powderGPer100ml: string;
+  /** 罐身的冲调方法，留着打的字。水量按 `waterUnit`。只有每 100 g 奶粉时用。 */
+  mix: { water: string; scoops: string; scoopG: string };
+  waterUnit: VolumeUnit;
   energyUnit: 'kcal' | 'kj';
   vitaminDUnit: 'ug' | 'iu';
   fields: Record<NutrientKey, string>;
@@ -128,11 +235,12 @@ const emptyFields = (): Record<NutrientKey, string> => ({
   vitaminDUg: '',
 });
 
-export function emptyFormulaForm(name = ''): FormulaForm {
+export function emptyFormulaForm(name = '', waterUnit: VolumeUnit = 'ml'): FormulaForm {
   return {
     name,
     basis: 'per100ml',
-    powderGPer100ml: '',
+    mix: { water: '', scoops: '', scoopG: '' },
+    waterUnit,
     energyUnit: 'kcal',
     vitaminDUnit: 'ug',
     fields: emptyFields(),
@@ -145,12 +253,19 @@ function trimNumber(value: number): string {
 }
 
 export function formulaFormFromData(
-  formula: Pick<FormulaData, 'name' | 'basis' | 'values' | 'powderGPer100ml'>,
+  formula: Pick<FormulaData, 'name' | 'basis' | 'values' | 'powderGPer100ml' | 'mix'>,
+  waterUnit: VolumeUnit = 'ml',
 ): FormulaForm {
-  const form = emptyFormulaForm(formula.name);
+  const form = emptyFormulaForm(formula.name, waterUnit);
   form.basis = formula.basis;
-  form.powderGPer100ml =
-    formula.powderGPer100ml === undefined ? '' : trimNumber(formula.powderGPer100ml);
+  // 有比例时只带对得上的冲调方法；没有比例的是还没填全，把已经填的带出来接着填。
+  const mix = formula.powderGPer100ml ? formulaMixOf(formula) : formula.mix;
+  const text = (value: number | undefined) => (value === undefined ? '' : trimNumber(value));
+  form.mix = {
+    water: text(mix?.waterMl === undefined ? undefined : toDisplayExact(mix.waterMl, waterUnit)),
+    scoops: text(mix?.scoops),
+    scoopG: text(mix?.scoopG),
+  };
   for (const key of nutrientKeys) {
     const value = formula.values[key];
     if (value !== undefined) form.fields[key] = trimNumber(value);
@@ -195,28 +310,97 @@ function parseAmount(text: string): number | undefined | null {
 
 export type FormulaFormResult = { ok: true; data: FormulaData } | { ok: false; error: string };
 
-/** 空着的保持缺失，填错的报错：两者都不能悄悄变成 0。 */
-export function formulaFromForm(form: FormulaForm, existing?: FormulaData): FormulaFormResult {
-  const name = form.name.trim();
-  if (!name) return { ok: false, error: t().domain.nutrition.needName };
+type CheckedLabel = Pick<FormulaData, 'basis' | 'values' | 'powderGPer100ml' | 'mix'>;
+
+export type FormulaFormCheck =
+  | {
+      ok: true;
+      label: CheckedLabel;
+      /**
+       * 冲调方法填得怎么样。`legacy` 是三项都空着、沿用旧表单填过的“每 100 ml 冲好的奶用多少克粉”；
+       * `none` 是没有（每 100 ml 的标签，或者三项都空着）。
+       */
+      mix: 'none' | 'partial' | 'complete' | 'legacy';
+      /** 换算后的每 100 ml，算不出来时是空的。 */
+      per100ml: NutrientValues;
+      implausible: FormulaImplausible | null;
+    }
+  | { ok: false; error: string };
+
+const MIX_LIMITS = { waterMl: 1000, scoops: 100, scoopG: 100 } as const;
+
+/**
+ * 表单现在填的内容能算出什么。不看名字，所以一边填一边就能显示核对的结果。
+ * 空着的保持缺失，填错的报错：两者都不能悄悄变成 0。
+ */
+export function formulaFormCheck(form: FormulaForm, existing?: FormulaData): FormulaFormCheck {
+  const text = t().domain.nutrition;
   const values: NutrientValues = {};
   for (const key of nutrientKeys) {
     const parsed = parseAmount(form.fields[key]);
-    if (parsed === null)
-      return { ok: false, error: t().domain.nutrition.badNumber(nutrientMeta[key].label) };
+    if (parsed === null) return { ok: false, error: text.badNumber(nutrientMeta[key].label) };
     if (parsed === undefined) continue;
     if (key === 'energyKcal' && form.energyUnit === 'kj') values[key] = kjToKcal(parsed);
     else if (key === 'vitaminDUg' && form.vitaminDUnit === 'iu') values[key] = iuToUg(parsed);
     else values[key] = parsed;
   }
-  const ratio = form.basis === 'per100g' ? parseAmount(form.powderGPer100ml) : undefined;
-  if (ratio === null || ratio === 0 || (ratio !== undefined && ratio > 100)) {
-    return { ok: false, error: t().domain.nutrition.badRatio };
+  const label: CheckedLabel = { basis: form.basis, values };
+  let mix: 'none' | 'partial' | 'complete' | 'legacy' = 'none';
+  if (form.basis === 'per100g') {
+    const water = parseAmount(form.mix.water);
+    const typed = {
+      waterMl: typeof water === 'number' ? volumeToMlExact(water, form.waterUnit) : water,
+      scoops: parseAmount(form.mix.scoops),
+      scoopG: parseAmount(form.mix.scoopG),
+    };
+    const filled: FormulaData['mix'] = {};
+    for (const key of ['waterMl', 'scoops', 'scoopG'] as const) {
+      const value = typed[key];
+      if (value === undefined) continue;
+      if (value === null || value === 0 || value > MIX_LIMITS[key]) {
+        return { ok: false, error: text.badMix };
+      }
+      filled[key] = value;
+    }
+    const { waterMl, scoops, scoopG } = filled;
+    if (waterMl && scoops && scoopG) {
+      const ratio = mixRatio({ waterMl, scoops, scoopG });
+      if (ratio > 100) return { ok: false, error: text.badMix };
+      label.mix = filled;
+      label.powderGPer100ml = ratio;
+      mix = 'complete';
+    } else if (waterMl || scoops || scoopG) {
+      label.mix = filled;
+      mix = 'partial';
+    } else if (
+      existing?.basis === 'per100g' &&
+      existing.powderGPer100ml &&
+      !formulaMixOf(existing)
+    ) {
+      // 表单里本来就没有带出冲调方法（旧表单填的比例），空着不是“清掉了”。
+      label.powderGPer100ml = existing.powderGPer100ml;
+      mix = 'legacy';
+    }
   }
-  const { powderGPer100ml: _old, ...rest } = existing ?? {};
-  const data: FormulaData = { ...rest, type: 'formula', name, basis: form.basis, values };
-  if (ratio !== undefined) data.powderGPer100ml = ratio;
-  return { ok: true, data };
+  return {
+    ok: true,
+    label,
+    mix,
+    per100ml: per100mlValues(label).values,
+    implausible: formulaImplausible(label),
+  };
+}
+
+export function formulaFromForm(form: FormulaForm, existing?: FormulaData): FormulaFormResult {
+  const name = form.name.trim();
+  if (!name) return { ok: false, error: t().domain.nutrition.needName };
+  const check = formulaFormCheck(form, existing);
+  if (!check.ok) return check;
+  if (check.implausible) {
+    return { ok: false, error: formulaImplausibleText(check.implausible, form.basis) };
+  }
+  const { powderGPer100ml: _ratio, mix: _mix, ...rest } = existing ?? {};
+  return { ok: true, data: { ...rest, type: 'formula', name, ...check.label } };
 }
 
 // ─── 一天的汇总和判断 ───────────────────────────────────────
