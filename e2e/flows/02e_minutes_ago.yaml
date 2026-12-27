@@ -1,0 +1,106 @@
+# 记录弹层选几分钟前：胶囊 5 / 10 / 15 / 30 分钟前，选了之后能加减一分钟、按住连续走、点数字直接输入。
+# 弹层上写的钟点就是记下的时间。换尿布记好之后再改几分钟前，改的是刚记的那一条。
+# 从弹层上读到钟点到点保存可能跨过一分钟，所以时间线上认这一分钟和下一分钟。测试用的记录最后删掉。
+appId: com.gchust.xiaodouya
+---
+- launchApp
+- extendedWaitUntil:
+    visible: { id: today-screen }
+    timeout: 30000
+- runFlow: { file: ../helpers/timeline-tab.yaml, env: { TAB: all } }
+- scrollUntilVisible:
+    element: { id: action-feed }
+    direction: UP
+- evalScript: "${output.orNext = (c) => { const p = c.split(':'); const n = (Number(p[0]) * 60 + Number(p[1]) + 1) % 1440; const two = (v) => String(v).padStart(2, '0'); return '(' + c + '|' + two(Math.floor(n / 60)) + ':' + two(n % 60) + ')'; }}"
+
+# ─── 喂奶：默认“刚刚”，没有微调那一行 ─────────────────
+- tapOn: { id: action-feed }
+- tapOn: { id: feed-method-bottle }
+- assertVisible: { id: offset-0, selected: true }
+- assertNotVisible: { id: minutes-ago-value }
+- tapOn: { id: offset-5 }
+- assertVisible: { id: minutes-ago-value, text: "5 分钟前" }
+- takeScreenshot: .artifacts/e2e-02e-five
+- tapOn: { id: minutes-ago-inc }
+- tapOn: { id: minutes-ago-inc }
+- assertVisible: { id: minutes-ago-value, text: "7 分钟前" }
+- assertVisible: { id: offset-5, selected: false }
+- tapOn: { id: minutes-ago-dec }
+- assertVisible: { id: minutes-ago-value, text: "6 分钟前" }
+- longPressOn: { id: minutes-ago-inc }
+- assertNotVisible: { id: minutes-ago-value, text: "[67] 分钟前" }
+
+# ─── 直接输入；键盘开着时点胶囊，以胶囊为准 ───────────
+- tapOn: { id: minutes-ago-edit }
+- eraseText
+- inputText: "48"
+- takeScreenshot: .artifacts/e2e-02e-typing
+- tapOn: { id: offset-10 }
+- assertVisible: { id: minutes-ago-value, text: "10 分钟前" }
+- assertVisible: { id: offset-10, selected: true }
+# 输入中直接收起键盘，留下打的数。
+- tapOn: { id: minutes-ago-edit }
+- eraseText
+- inputText: "23"
+- pressKey: Enter
+- assertVisible: { id: minutes-ago-value, text: "23 分钟前" }
+# 回到“刚刚”，微调那一行收起。
+- tapOn: { id: offset-0 }
+- assertNotVisible: { id: minutes-ago-value }
+- tapOn: { id: offset-10 }
+- tapOn: { id: minutes-ago-inc }
+- assertVisible: { id: minutes-ago-value, text: "11 分钟前" }
+- tapOn: { id: ml-edit }
+- eraseText
+- inputText: "137"
+- pressKey: Enter
+- copyTextFrom: { id: minutes-ago-clock }
+- evalScript: ${output.feedClock = output.orNext(maestro.copiedText.split(' ').pop())}
+- tapOn: { id: feed-save }
+- extendedWaitUntil:
+    notVisible: { id: feed-save }
+    timeout: 10000
+- scrollUntilVisible:
+    element: 喂奶 137ml
+- assertVisible:
+    text: ${output.feedClock}
+    childOf: { id: today-screen }
+- takeScreenshot: .artifacts/e2e-02e-timeline
+- tapOn: 喂奶 137ml
+- tapOn: { id: event-delete }
+- tapOn: { id: delete-sheet-confirm }
+- extendedWaitUntil:
+    notVisible: 喂奶 137ml
+    timeout: 15000
+
+# ─── 换尿布：记好之后再选几分钟前，改的是这一条 ───────
+- scrollUntilVisible:
+    element: { id: action-diaper }
+    direction: UP
+- tapOn: { id: action-diaper }
+- tapOn: { id: diaper-both }
+- extendedWaitUntil:
+    visible: { id: diaper-logged }
+    timeout: 10000
+- tapOn: { id: offset-30 }
+- tapOn: { id: minutes-ago-inc }
+- tapOn: { id: minutes-ago-inc }
+- assertVisible: { id: minutes-ago-value, text: "32 分钟前" }
+- copyTextFrom: { id: minutes-ago-clock }
+- evalScript: ${output.diaperClock = output.orNext(maestro.copiedText.split(' ').pop())}
+- takeScreenshot: .artifacts/e2e-02e-diaper
+- tapOn: { id: diaper-done }
+- extendedWaitUntil:
+    notVisible: { id: diaper-done }
+    timeout: 10000
+- scrollUntilVisible:
+    element: 换尿布 · 尿尿 + 便便
+- assertVisible:
+    text: ${output.diaperClock}
+    childOf: { id: today-screen }
+- tapOn: 换尿布 · 尿尿 + 便便
+- tapOn: { id: event-delete }
+- tapOn: { id: delete-sheet-confirm }
+- extendedWaitUntil:
+    notVisible: 换尿布 · 尿尿 + 便便
+    timeout: 15000
